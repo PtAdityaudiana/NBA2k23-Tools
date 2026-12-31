@@ -45,16 +45,20 @@ public sealed class MainForm : Form
     private int _loggedShotsCount;
     private bool _hasRealLogEntries;
 
-    // Header & Navigation
+    // Header & Sidebar Navigation
     private StatusDot _statusDot = null!;
     private Label _lblStatus = null!;
-    private SegmentedControl _navTabs = null!;
+    private Label _lblPageTitle = null!;
+    private Label _lblPageSubtitle = null!;
+    private readonly SidebarNavItem[] _navItems = new SidebarNavItem[3];
     private ModernButton _btnAttach = null!;
     private ModernButton _btnAdmin = null!;
     private ModernButton _btnMasterToggle = null!;
 
     // Pages (replaces native white TabControl)
     private Panel _pageControl = null!;
+    private Panel _pageRoster = null!;
+    private RosterEditorPanel _rosterPanel = null!;
     private Panel _pageInspector = null!;
 
     // Shot Control ribbon & cards
@@ -108,9 +112,9 @@ public sealed class MainForm : Form
     {
         _config = TrainerConfig.Load();
 
-        Text = "NBA 2K23 Shot Trainer";
-        Size = new Size(980, 740);
-        MinimumSize = new Size(920, 680);
+        Text = "NBA 2K23 Shot Trainer & Roster Editor";
+        Size = new Size(1220, 780);
+        MinimumSize = new Size(1100, 710);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = BgWindow;
         ForeColor = TextPrimary;
@@ -148,12 +152,132 @@ public sealed class MainForm : Form
 
     private void BuildUi()
     {
-        // === TOP HEADER BAR ===
+        // === LEFT NAVIGATION SIDEBAR ===
+        var sidebar = new Panel
+        {
+            Dock = DockStyle.Left,
+            Width = 192,
+            BackColor = Color.FromArgb(20, 24, 33)
+        };
+        sidebar.Paint += (_, e) =>
+        {
+            using var pen = new Pen(BorderSubtle, 1f);
+            e.Graphics.DrawLine(pen, sidebar.Width - 1, 0, sidebar.Width - 1, sidebar.Height);
+        };
+
+        var brandPanel = new Panel { Dock = DockStyle.Top, Height = 64, BackColor = sidebar.BackColor };
+        brandPanel.Paint += (_, e) =>
+        {
+            using var bar = new SolidBrush(AccentOrange);
+            e.Graphics.FillRectangle(bar, 16, 17, 4, 30);
+            using var pen = new Pen(BorderSubtle, 1f);
+            e.Graphics.DrawLine(pen, 14, brandPanel.Height - 1, brandPanel.Width - 15, brandPanel.Height - 1);
+        };
+        var lblBrandTop = new Label
+        {
+            Text = "NBA 2K23",
+            Font = new Font("Segoe UI", 11f, FontStyle.Bold),
+            ForeColor = TextPrimary,
+            AutoSize = true,
+            Location = new Point(28, 14)
+        };
+        var lblBrandSub = new Label
+        {
+            Text = "TRAINER & ROSTER",
+            UseMnemonic = false,
+            Font = new Font("Segoe UI", 7.4f, FontStyle.Bold),
+            ForeColor = TextMuted,
+            AutoSize = true,
+            Location = new Point(28, 36)
+        };
+        brandPanel.Controls.AddRange(new Control[] { lblBrandTop, lblBrandSub });
+
+        var navHost = new Panel { Dock = DockStyle.Fill, BackColor = sidebar.BackColor, Padding = new Padding(8, 12, 8, 8) };
+        var lblNavHdr = new Label
+        {
+            Text = "MENU",
+            Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
+            ForeColor = TextMuted,
+            AutoSize = true,
+            Location = new Point(16, 12)
+        };
+
+        var navSpecs = new (string Title, string Icon)[]
+        {
+            ("Shot Control",   "target"),
+            ("Roster Editor",  "roster"),
+            ("Shot Inspector", "radar")
+        };
+        for (int i = 0; i < 3; i++)
+        {
+            int idx = i;
+            var item = new SidebarNavItem
+            {
+                Text = navSpecs[i].Title,
+                IconKind = navSpecs[i].Icon,
+                IsSelected = i == 0,
+                AccentColor = AccentOrange,
+                Size = new Size(174, 42),
+                Location = new Point(8, 34 + (i * 46))
+            };
+            item.Click += (_, _) => SwitchPage(idx);
+            _navItems[i] = item;
+            navHost.Controls.Add(item);
+        }
+        navHost.Controls.Add(lblNavHdr);
+
+        // Sidebar footer: live game connection status
+        var statusFooterWrap = new Panel { Dock = DockStyle.Bottom, Height = 84, BackColor = sidebar.BackColor, Padding = new Padding(10, 4, 11, 12) };
+        var statusCard = new RoundedPanel
+        {
+            Dock = DockStyle.Fill,
+            CornerRadius = 10,
+            SurfaceColor = BgInset,
+            BorderColor = BorderSubtle,
+            Padding = new Padding(10, 8, 8, 8)
+        };
+        _statusDot = new StatusDot
+        {
+            Location = new Point(10, 11),
+            Size = new Size(9, 9),
+            DotColor = StatusRed
+        };
+        var lblStatusCap = new Label
+        {
+            Text = "GAME STATUS",
+            Font = new Font("Segoe UI", 7.2f, FontStyle.Bold),
+            ForeColor = TextMuted,
+            AutoSize = true,
+            Location = new Point(24, 9)
+        };
+        _lblStatus = new Label
+        {
+            Text = "Menunggu NBA2K23.exe...",
+            Font = new Font("Segoe UI", 7.9f),
+            ForeColor = TextSecondary,
+            AutoSize = false,
+            Location = new Point(10, 26),
+            Size = new Size(150, 36)
+        };
+        statusCard.Controls.AddRange(new Control[] { _statusDot, lblStatusCap, _lblStatus });
+        statusFooterWrap.Controls.Add(statusCard);
+
+        sidebar.Controls.Add(navHost);
+        sidebar.Controls.Add(statusFooterWrap);
+        sidebar.Controls.Add(brandPanel);
+
+        // === RIGHT MAIN AREA (COMPACT TOP BAR + ACTIVE PAGE) ===
+        var mainArea = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = BgWindow
+        };
+
         var header = new Panel
         {
             Dock = DockStyle.Top,
-            Width = ClientSize.Width,
-            Height = 68,
+            Width = ClientSize.Width - sidebar.Width,
+            Height = 60,
             BackColor = BgSurface
         };
         header.Paint += (_, e) =>
@@ -162,44 +286,23 @@ public sealed class MainForm : Form
             e.Graphics.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1);
         };
 
-        _statusDot = new StatusDot
+        _lblPageTitle = new Label
         {
-            Location = new Point(20, 22),
-            Size = new Size(11, 11),
-            DotColor = StatusRed
-        };
-
-        var lblAppTitle = new Label
-        {
-            Text = "NBA 2K23 SHOT TRAINER",
-            Font = new Font("Segoe UI", 10.8f, FontStyle.Bold),
+            Text = "Shot Control",
+            Font = new Font("Segoe UI", 11.2f, FontStyle.Bold),
             ForeColor = TextPrimary,
             AutoSize = true,
-            Location = new Point(38, 14)
+            Location = new Point(20, 11)
         };
-
-        _lblStatus = new Label
+        _lblPageSubtitle = new Label
         {
-            Text = "Menunggu NBA2K23.exe...",
-            Font = new Font("Segoe UI", 8.5f),
+            Text = "PRD & Infinite Shot Engine untuk tim user (Layup, Mid Range, 3PT)",
+            UseMnemonic = false,
+            Font = new Font("Segoe UI", 8.2f),
             ForeColor = TextMuted,
             AutoSize = true,
-            Location = new Point(38, 36)
+            Location = new Point(20, 34)
         };
-
-        _navTabs = new SegmentedControl
-        {
-            Items = new[] { "Shot Control", "Shot Inspector" },
-            Size = new Size(224, 34),
-            Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(header.Width - 494, 17),
-            TrackColor = BgInset,
-            ActiveFill = BgControl,
-            ActiveText = TextPrimary,
-            InactiveText = TextMuted,
-            BorderColor = BorderSubtle
-        };
-        _navTabs.SelectedIndexChanged += (_, _) => SwitchPage(_navTabs.SelectedIndex);
 
         _btnAdmin = new ModernButton
         {
@@ -209,7 +312,7 @@ public sealed class MainForm : Form
             FillColor = Color.FromArgb(120, 53, 15),
             ForeColor = TextPrimary,
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(header.Width - 344, 17),
+            Location = new Point(header.Width - 344, 13),
             Visible = false
         };
         _btnAdmin.Click += (_, _) => RestartAsAdmin();
@@ -223,7 +326,7 @@ public sealed class MainForm : Form
             BorderColor = BorderSubtle,
             ForeColor = TextPrimary,
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(header.Width - 246, 17)
+            Location = new Point(header.Width - 246, 13)
         };
         _btnAttach.Click += (_, _) => OnAttachDetachClick();
 
@@ -236,13 +339,13 @@ public sealed class MainForm : Form
             HoverColor = AccentBtnHov,
             ForeColor = Color.White,
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(header.Width - 142, 17)
+            Location = new Point(header.Width - 142, 13)
         };
         _btnMasterToggle.Click += (_, _) => ToggleTrainerEnabled();
 
         header.Controls.AddRange(new Control[]
         {
-            _statusDot, lblAppTitle, _lblStatus, _navTabs, _btnAdmin, _btnAttach, _btnMasterToggle
+            _lblPageTitle, _lblPageSubtitle, _btnAdmin, _btnAttach, _btnMasterToggle
         });
 
         // === CONTENT HOST (NO WHITE TAB CHROME) ===
@@ -259,6 +362,16 @@ public sealed class MainForm : Form
             Padding = new Padding(18, 14, 18, 16)
         };
 
+        _pageRoster = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = BgWindow,
+            Padding = new Padding(18, 14, 18, 16),
+            Visible = false
+        };
+        _rosterPanel = new RosterEditorPanel((msg, col) => AppendSystemLog(msg, col));
+        _pageRoster.Controls.Add(_rosterPanel);
+
         _pageInspector = new Panel
         {
             Dock = DockStyle.Fill,
@@ -271,18 +384,44 @@ public sealed class MainForm : Form
         BuildInspectorPage(_pageInspector);
 
         contentHost.Controls.Add(_pageInspector);
+        contentHost.Controls.Add(_pageRoster);
         contentHost.Controls.Add(_pageControl);
 
-        Controls.Add(contentHost);
-        Controls.Add(header);
+        mainArea.Controls.Add(contentHost);
+        mainArea.Controls.Add(header);
+
+        Controls.Add(mainArea);
+        Controls.Add(sidebar);
     }
 
     private void SwitchPage(int index)
     {
+        for (int i = 0; i < _navItems.Length; i++)
+            _navItems[i].IsSelected = i == index;
+
         _pageControl.Visible = index == 0;
-        _pageInspector.Visible = index == 1;
-        if (index == 0) _pageControl.BringToFront();
-        else _pageInspector.BringToFront();
+        _pageRoster.Visible = index == 1;
+        _pageInspector.Visible = index == 2;
+
+        if (index == 0)
+        {
+            _lblPageTitle.Text = "Shot Control";
+            _lblPageSubtitle.Text = "PRD & Infinite Shot Engine untuk tim user (Layup, Mid Range, 3PT)";
+            _pageControl.BringToFront();
+        }
+        else if (index == 1)
+        {
+            _lblPageTitle.Text = "Roster Editor";
+            _lblPageSubtitle.Text = "Edit live Vitals, Attributes, Tendencies, Contract, Badges & Stats MyLeague";
+            _pageRoster.BringToFront();
+            _rosterPanel.EnsureInitialLoad();
+        }
+        else
+        {
+            _lblPageTitle.Text = "Shot Inspector";
+            _lblPageSubtitle.Text = "Scan & inspeksi offset kategori tembakan pada memori NBA 2K23";
+            _pageInspector.BringToFront();
+        }
     }
 
     private void BuildShotControlPage(Panel page)

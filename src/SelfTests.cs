@@ -30,6 +30,7 @@ public static class SelfTests
             TestPrdMath();
             TestShotInspector();
             TestPlayerNameDecoding();
+            TestRosterSchemaBitfields();
             TestLiveX64HooksAndBugScenarios();
             Console.WriteLine("ALL SELF-TESTS PASSED.");
             return 0;
@@ -103,6 +104,95 @@ public static class SelfTests
         string first = TrainerEngine.ReadUtf16NullTerminated(buf.AsSpan(TrainerEngine.BioFirstNameOffset, 40));
         Assert($"{first} {last}" == "Luka Dončić", $"Expected 'Luka Dončić', got '{first} {last}'");
         Console.WriteLine("[PASS] PlayerBio UTF-16LE name decoding (including Unicode).");
+    }
+
+    private static void TestRosterSchemaBitfields()
+    {
+        Assert(RosterSchema.Attributes.Length == 57, $"Attributes count={RosterSchema.Attributes.Length}");
+        Assert(RosterSchema.Tendencies.Length == 99, $"Tendencies count={RosterSchema.Tendencies.Length}");
+        Assert(RosterSchema.Badges.Length == 64, $"Badges count={RosterSchema.Badges.Length}");
+        Assert(RosterSchema.CareerHighFields.Length == 14, $"CareerHigh count={RosterSchema.CareerHighFields.Length}");
+        Assert(RosterSchema.SeasonHighFields.Length == 14, $"SeasonHigh count={RosterSchema.SeasonHighFields.Length}");
+
+        // 1) Attributes encode/decode round-trip (25..99)
+        for (int r = 25; r <= 99; r++)
+        {
+            byte enc = RosterSchema.EncodeAttribute(r);
+            int dec = RosterSchema.DecodeAttribute(enc);
+            Assert(dec == r, $"Attribute round-trip failed for {r}: enc={enc} dec={dec}");
+        }
+
+        // 2) Badges 3-bit packing round-trip across all 64 badges, preserving neighbor bits in 0x4C2 and 0x4E2
+        byte[] p = new byte[RosterSchema.PlayerStride];
+        p[RosterSchema.OffBadgeStart] = 0x15;
+        p[RosterSchema.OffBadgeStart + 32] = 0xF8;
+        for (int i = 0; i < 64; i++)
+            RosterSchema.SetBadgeLevel(p, i, i % 5);
+        Assert((p[RosterSchema.OffBadgeStart] & 0x1F) == 0x15, "0x4C2 low 5 bits corrupted");
+        Assert((p[RosterSchema.OffBadgeStart + 32] & 0xF8) == 0xF8, "0x4E2 high 5 bits corrupted");
+        for (int i = 0; i < 64; i++)
+            Assert(RosterSchema.GetBadgeLevel(p, i) == (i % 5), $"Badge {i} mismatch");
+
+        // 3) Vitals + Contract + Career/Season Highs bitfield round-trip (preserving bit 31 flags on Wage!)
+        RosterSchema.WriteBitField(p, RosterSchema.FldBirthYear, 1988);
+        RosterSchema.WriteBitField(p, RosterSchema.FldBirthMonth, 3);
+        RosterSchema.WriteBitField(p, RosterSchema.FldBirthDay, 14);
+        RosterSchema.WriteBitField(p, RosterSchema.FldJerseyNumber, 30);
+        RosterSchema.WriteBitField(p, RosterSchema.FldPeakStart, 25);
+        RosterSchema.WriteBitField(p, RosterSchema.FldPeakEnd, 35);
+        RosterSchema.WriteBitField(p, RosterSchema.FldPos1, 0);
+        RosterSchema.WriteBitField(p, RosterSchema.FldPos2, 1);
+        RosterSchema.WriteBitField(p, RosterSchema.FldPos3, 2);
+        RosterSchema.WriteBitField(p, RosterSchema.FldPlayType1, 5);
+        RosterSchema.WriteBitField(p, RosterSchema.FldPlayType4, 14);
+        RosterSchema.WriteBitField(p, RosterSchema.FldLoyalty, 95);
+        RosterSchema.WriteBitField(p, RosterSchema.FldPlayForWinner, 88);
+        RosterSchema.WriteBitField(p, RosterSchema.FldFinancialSec, 64);
+        RosterSchema.WriteBitField(p, RosterSchema.FldContractOption, 2);
+        RosterSchema.WriteBitField(p, RosterSchema.FldNoTrade, 1);
+        RosterSchema.WriteBitField(p, RosterSchema.FldBirdYears, 12);
+        RosterSchema.WriteBitField(p, RosterSchema.FldEuroStashYears, 3);
+        RosterSchema.WriteBitField(p, RosterSchema.FldTwoWayDaysLeft, 45);
+        RosterSchema.WriteBitField(p, RosterSchema.CareerHighFields[0], 62);
+        RosterSchema.WriteBitField(p, RosterSchema.SeasonHighFields[0], 52);
+
+        Assert(RosterSchema.ReadBitField(p, RosterSchema.FldBirthYear) == 1988, "BirthYear mismatch");
+        Assert(RosterSchema.ReadBitField(p, RosterSchema.FldBirthMonth) == 3, "BirthMonth mismatch");
+        Assert(RosterSchema.ReadBitField(p, RosterSchema.FldBirthDay) == 14, "BirthDay mismatch");
+        Assert(RosterSchema.ReadBitField(p, RosterSchema.FldJerseyNumber) == 30, "Jersey mismatch");
+        Assert(RosterSchema.ReadBitField(p, RosterSchema.FldPeakStart) == 25 && RosterSchema.ReadBitField(p, RosterSchema.FldPeakEnd) == 35, "Peak mismatch");
+        Assert(RosterSchema.ReadBitField(p, RosterSchema.FldPos1) == 0 && RosterSchema.ReadBitField(p, RosterSchema.FldPos2) == 1 && RosterSchema.ReadBitField(p, RosterSchema.FldPos3) == 2, "Pos mismatch");
+        Assert(RosterSchema.ReadBitField(p, RosterSchema.FldPlayType1) == 5 && RosterSchema.ReadBitField(p, RosterSchema.FldPlayType4) == 14, "PlayType mismatch");
+        Assert(RosterSchema.ReadBitField(p, RosterSchema.FldLoyalty) == 95 && RosterSchema.ReadBitField(p, RosterSchema.FldPlayForWinner) == 88 && RosterSchema.ReadBitField(p, RosterSchema.FldFinancialSec) == 64, "Motivations mismatch");
+        Assert(RosterSchema.ReadBitField(p, RosterSchema.FldContractOption) == 2 && RosterSchema.ReadBitField(p, RosterSchema.FldNoTrade) == 1 && RosterSchema.ReadBitField(p, RosterSchema.FldBirdYears) == 12, "Contract fields mismatch");
+        Assert(RosterSchema.ReadBitField(p, RosterSchema.FldEuroStashYears) == 3 && RosterSchema.ReadBitField(p, RosterSchema.FldTwoWayDaysLeft) == 45, "Euro/TwoWay mismatch");
+        Assert(RosterSchema.ReadBitField(p, RosterSchema.CareerHighFields[0]) == 62 && RosterSchema.ReadBitField(p, RosterSchema.SeasonHighFields[0]) == 52, "Highs mismatch");
+
+        // Verify Wage write preserves bit 31 (e.g. IsHistoric on Wage2)
+        BinaryPrimitives.WriteUInt32LittleEndian(p.AsSpan(RosterSchema.OffContractSal + 4, 4), 0x80000000u);
+        RosterSchema.WriteContractWage(p, 1, 51_915_615);
+        Assert(RosterSchema.ReadContractWage(p, 1) == 51_915_615, "Wage2 mismatch");
+        Assert((BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(RosterSchema.OffContractSal + 4, 4)) & 0x80000000u) != 0, "Wage2 bit31 corrupted");
+
+        // 4) SeasonStats & Awards verified against Stephen Curry's real 2021-22 48-byte memory record!
+        ushort[] curryWords = { 29,65535,31262,65535,576,8804,20928,8564,47189,8320,20755,2185,41710,18252,301,49255,1630,509,0,4649,0,6144,135,65 };
+        byte[] sBuf = new byte[48];
+        for (int i = 0; i < 24; i++) BinaryPrimitives.WriteUInt16LittleEndian(sBuf.AsSpan(i * 2, 2), curryWords[i]);
+        var rec = new SeasonStatRecord { RawBytes = sBuf };
+        Assert(rec.GetField(RosterSchema.StatGP) == 64 && rec.GetField(RosterSchema.StatPTS) == 1630, "Curry 21-22 GP/PTS mismatch");
+        Assert(rec.GetField(RosterSchema.Stat3PM) == 285 && rec.GetField(RosterSchema.Stat3PA) == 750, "Curry 21-22 3P mismatch");
+        Assert(rec.GetField(RosterSchema.StatPlusMinus) == 509, "Curry 21-22 +/- mismatch");
+        Assert(rec.GetField(RosterSchema.AwardChampion) == 1 && rec.GetField(RosterSchema.AwardFinalsMvp) == 1 && rec.GetField(RosterSchema.AwardAllNba) == 2 && rec.GetField(RosterSchema.AwardAllStarS) == 1, "Curry 21-22 Awards mismatch");
+
+        // Signed negative +/- and Awards write round-trip
+        rec.SetField(RosterSchema.StatPlusMinus, -117);
+        rec.SetField(RosterSchema.AwardMvp, 1);
+        rec.SetField(RosterSchema.AwardDpoy, 1);
+        Assert(rec.GetField(RosterSchema.StatPlusMinus) == -117, "Negative +/- round-trip failed");
+        Assert(rec.GetField(RosterSchema.AwardMvp) == 1 && rec.GetField(RosterSchema.AwardDpoy) == 1, "Awards write round-trip failed");
+        Assert(rec.GetField(RosterSchema.StatGP) == 64 && rec.GetField(RosterSchema.StatPTS) == 1630, "Neighbor GP/PTS corrupted");
+
+        Console.WriteLine("[PASS] RosterSchema bitfields (36+ Vitals, 18 Contract, 14x2 Highs, 57 Attrs, 99 Tends, 64 Badges, History & Awards).");
     }
 
     private static void TestLiveX64HooksAndBugScenarios()
