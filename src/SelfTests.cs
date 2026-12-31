@@ -137,7 +137,36 @@ public static class SelfTests
         RosterSchema.WriteBitField(p, RosterSchema.FldBirthYear, 1988);
         RosterSchema.WriteBitField(p, RosterSchema.FldBirthMonth, 3);
         RosterSchema.WriteBitField(p, RosterSchema.FldBirthDay, 14);
+        RosterSchema.WriteBitField(p, RosterSchema.FldPlayerType, 4);
+        RosterSchema.WriteBitField(p, RosterSchema.FldIsActive, 1);
+        RosterSchema.WriteBitField(p, RosterSchema.FldIsHidden, 1);
+        RosterSchema.WriteBitField(p, RosterSchema.FldIsGenerated, 1);
+        RosterSchema.WriteBitField(p, RosterSchema.FldIsDraftProspect, 1);
+        RosterSchema.WriteBitField(p, RosterSchema.FldWasDrafted, 1);
+        RosterSchema.WriteBitField(p, RosterSchema.FldIsGLeagueSendDown, 1);
+        RosterSchema.WriteBitField(p, RosterSchema.FldGLeagueTeam, 21);
+        RosterSchema.WriteBitField(p, RosterSchema.FldIsHistoric, 1);
+        RosterSchema.WriteBitField(p, RosterSchema.FldIsGLeague, 1);
+        RosterSchema.WriteBitField(p, RosterSchema.FldRecentDraftSigning, 1);
+        RosterSchema.WriteBitField(p, RosterSchema.FldProtectedInDraft, 1);
+        RosterSchema.WriteBitField(p, RosterSchema.FldBecomeCoach, 1);
+        RosterSchema.WriteBitField(p, RosterSchema.FldMustRetireNextYear, 1);
+        RosterSchema.WriteBitField(p, RosterSchema.FldMinPotential, 85);
+        RosterSchema.WriteBitField(p, RosterSchema.FldMaxPotential, 99);
+        RosterSchema.WriteBitField(p, RosterSchema.FldBoomPercent, 50);
+        RosterSchema.WriteBitField(p, RosterSchema.FldBustPercent, 5);
         RosterSchema.WriteBitField(p, RosterSchema.FldJerseyNumber, 30);
+        Assert(RosterSchema.ReadBitField(p, RosterSchema.FldPlayerType) == 4 &&
+               RosterSchema.ReadBitField(p, RosterSchema.FldGLeagueTeam) == 21 &&
+               RosterSchema.ReadBitField(p, RosterSchema.FldIsHistoric) == 1 &&
+               RosterSchema.ReadBitField(p, RosterSchema.FldIsGLeague) == 1 &&
+               RosterSchema.ReadBitField(p, RosterSchema.FldRecentDraftSigning) == 1 &&
+               RosterSchema.ReadBitField(p, RosterSchema.FldProtectedInDraft) == 1 &&
+               RosterSchema.ReadBitField(p, RosterSchema.FldBecomeCoach) == 1 &&
+               RosterSchema.ReadBitField(p, RosterSchema.FldMustRetireNextYear) == 1 &&
+               RosterSchema.ReadBitField(p, RosterSchema.FldBoomPercent) == 50 &&
+               RosterSchema.ReadBitField(p, RosterSchema.FldBustPercent) == 5,
+               "New Vitals status/G-League/Boom-Bust bitfields round-trip failed");
         RosterSchema.WriteBitField(p, RosterSchema.FldPeakStart, 25);
         RosterSchema.WriteBitField(p, RosterSchema.FldPeakEnd, 35);
         RosterSchema.WriteBitField(p, RosterSchema.FldPos1, 0);

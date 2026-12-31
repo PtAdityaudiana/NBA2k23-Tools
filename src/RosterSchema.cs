@@ -38,37 +38,53 @@ public static class RosterSchema
     public const int OffBadgeStart     = 0x4C2; // 64 x 3-bit gameplay badges across 0x4C2..0x4E2
 
     // Vitals bitfields
-    public static readonly BitFieldDef FldBirthYear        = new("BirthYear",        "Birth Year",                 0x06C, 16, 12, 2100);
-    public static readonly BitFieldDef FldBirthMonth       = new("BirthMonth",       "Birth Month",                0x06C, 28,  4, 12);
-    public static readonly BitFieldDef FldBirthDay         = new("BirthDay",         "Birth Day",                  0x070,  0,  5, 31);
-    public static readonly BitFieldDef FldIsDraftProspect  = new("IsDraftProspect",  "Is Draft Prospect",          0x070, 11,  1, 1);
-    public static readonly BitFieldDef FldWasDrafted       = new("WasDrafted",       "Was Drafted",                0x070, 12,  1, 1);
-    public static readonly BitFieldDef FldJerseyNumber     = new("JerseyNumber",     "Number",                     0x070, 13,  7, 99);
-    public static readonly BitFieldDef FldPeakStart        = new("PeakAge",          "Peak Start",                 0x070, 20,  6, 63);
-    public static readonly BitFieldDef FldPeakEnd          = new("PeakEnd",          "Peak End",                   0x070, 26,  6, 63);
-    public static readonly BitFieldDef FldPos1             = new("Position",         "Position",                   0x0D0,  8,  3, 4);
-    public static readonly BitFieldDef FldPos2             = new("SecondaryPosition","2nd Position",               0x0D0, 11,  3, 5);
-    public static readonly BitFieldDef FldPos3             = new("TertiaryPosition", "3rd Position",               0x0D0, 14,  3, 5);
-    public static readonly BitFieldDef FldDomHand          = new("BestHand",         "Dominant Hand",              0x0D0, 25,  1, 1);
-    public static readonly BitFieldDef FldDomDunkHand      = new("BestDunkHand",     "Dominant Dunk Hand",         0x0D0, 26,  2, 2);
-    public static readonly BitFieldDef FldPlayType1        = new("PlayType1",        "Play Type 1",                0x144,  0,  4, 14);
-    public static readonly BitFieldDef FldPlayType2        = new("PlayType2",        "Play Type 2",                0x144,  4,  4, 14);
-    public static readonly BitFieldDef FldPlayType3        = new("PlayType3",        "Play Type 3",                0x144,  8,  4, 14);
-    public static readonly BitFieldDef FldPlayType4        = new("PlayType4",        "Play Type 4",                0x144, 12,  4, 14);
-    public static readonly BitFieldDef FldPlayInitiator    = new("IsPlayInitiator",  "Play Initiator",             0x144, 18,  1, 1);
-    public static readonly BitFieldDef FldNameOrder        = new("FlipFirstLast",    "Name Order",                 0x154,  7,  1, 1);
-    public static readonly BitFieldDef FldDraftYearRaw     = new("YearDrafted",      "Draft Year (+1900)",         0x154,  8,  8, 255);
-    public static readonly BitFieldDef FldCreatedNickname  = new("CreatedNickname",  "Created Player NickName",    0x16C, 24,  7, 94);
-    public static readonly BitFieldDef FldQualifiesWorld   = new("QualifiesWorld",   "Qualifies For World Team",   0x19C, 31,  1, 1);
-    public static readonly BitFieldDef FldLoyalty          = new("Loyalty",          "Loyalty",                    0x208,  5,  7, 100);
-    public static readonly BitFieldDef FldPlayForWinner    = new("PlayForWinner",    "Play For Winner",            0x208, 12,  7, 100);
-    public static readonly BitFieldDef FldFinancialSec     = new("FinancialSecurity","Financial Security",         0x208, 19,  7, 100);
-    public static readonly BitFieldDef FldForceNonStarter  = new("ForceNonStarter",  "Force Non-Starter",          0x2D8, 26,  2, 2);
-    public static readonly BitFieldDef FldDraftPick        = new("DraftedPick",      "Draft Pick",                 0x2EE,  6,  6, 63);
-    public static readonly BitFieldDef FldDraftRound       = new("DraftedRound",     "Draft Round",                0x310, 21,  4, 15);
-    public static readonly BitFieldDef FldRosterYear       = new("RosterYear",       "Year of Age Calculation [*]",0x328,  0, 11, 2047);
-    public static readonly BitFieldDef FldNameShowcase     = new("JerseyNameType",   "Name Showcase",              0x34C, 26,  2, 3);
-    public static readonly BitFieldDef FldYearsPro         = new("YearsPro",         "Years Pro",                  0x350, 21,  5, 31);
+    public static readonly BitFieldDef FldBirthYear           = new("BirthYear",            "Birth Year",                    0x06C, 16, 12, 2100);
+    public static readonly BitFieldDef FldBirthMonth          = new("BirthMonth",           "Birth Month",                   0x06C, 28,  4, 12);
+    public static readonly BitFieldDef FldBirthDay            = new("BirthDay",             "Birth Day",                     0x070,  0,  5, 31);
+    public static readonly BitFieldDef FldPlayerType          = new("Type",                 "Type",                          0x070,  5,  3, 7);
+    public static readonly BitFieldDef FldIsActive            = new("IsActive",             "Is Active",                     0x070,  8,  1, 1);
+    public static readonly BitFieldDef FldIsHidden            = new("IsHidden",             "Is Hidden",                     0x070,  9,  1, 1);
+    public static readonly BitFieldDef FldIsGenerated         = new("IsGenerated",          "Is Generated",                  0x070, 10,  1, 1);
+    public static readonly BitFieldDef FldIsDraftProspect     = new("IsDraftProspect",      "Is Draft Prospect",             0x070, 11,  1, 1);
+    public static readonly BitFieldDef FldWasDrafted          = new("WasDrafted",           "Was Drafted",                   0x070, 12,  1, 1);
+    public static readonly BitFieldDef FldJerseyNumber        = new("JerseyNumber",         "Number",                        0x070, 13,  7, 99);
+    public static readonly BitFieldDef FldPeakStart           = new("PeakAge",              "Peak Start",                    0x070, 20,  6, 63);
+    public static readonly BitFieldDef FldPeakEnd             = new("PeakEnd",              "Peak End",                      0x070, 26,  6, 63);
+    public static readonly BitFieldDef FldIsGLeagueSendDown   = new("IsDLeagueSendDown",    "Is G-League Send Down",         0x074,  0,  1, 1);
+    public static readonly BitFieldDef FldGLeagueTeam         = new("GLeagueTeam",          "G-League Team Id",              0x074, 21,  5, 31);
+    public static readonly BitFieldDef FldPos1                = new("Position",             "Position",                      0x0D0,  8,  3, 4);
+    public static readonly BitFieldDef FldPos2                = new("SecondaryPosition",    "2nd Position",                  0x0D0, 11,  3, 5);
+    public static readonly BitFieldDef FldPos3                = new("TertiaryPosition",     "3rd Position",                  0x0D0, 14,  3, 5);
+    public static readonly BitFieldDef FldDomHand             = new("BestHand",             "Dominant Hand",                 0x0D0, 25,  1, 1);
+    public static readonly BitFieldDef FldDomDunkHand         = new("BestDunkHand",         "Dominant Dunk Hand",            0x0D0, 26,  2, 2);
+    public static readonly BitFieldDef FldPlayType1           = new("PlayType1",            "Play Type 1",                   0x144,  0,  4, 14);
+    public static readonly BitFieldDef FldPlayType2           = new("PlayType2",            "Play Type 2",                   0x144,  4,  4, 14);
+    public static readonly BitFieldDef FldPlayType3           = new("PlayType3",            "Play Type 3",                   0x144,  8,  4, 14);
+    public static readonly BitFieldDef FldPlayType4           = new("PlayType4",            "Play Type 4",                   0x144, 12,  4, 14);
+    public static readonly BitFieldDef FldPlayInitiator       = new("IsPlayInitiator",      "Play Initiator",                0x144, 18,  1, 1);
+    public static readonly BitFieldDef FldNameOrder           = new("FlipFirstLast",        "Name Order",                    0x154,  7,  1, 1);
+    public static readonly BitFieldDef FldDraftYearRaw        = new("YearDrafted",          "Draft Year (+1900)",            0x154,  8,  8, 255);
+    public static readonly BitFieldDef FldCreatedNickname     = new("CreatedNickname",      "Created Player NickName",       0x16C, 24,  7, 94);
+    public static readonly BitFieldDef FldIsHistoric          = new("IsHistoric",           "Is Historic",                   0x184, 31,  1, 1);
+    public static readonly BitFieldDef FldIsGLeague           = new("IsDLeague",            "Is G-League",                   0x188, 31,  1, 1);
+    public static readonly BitFieldDef FldRecentDraftSigning  = new("RecentDraftSigning",   "Recent Draft Signing",          0x18C, 31,  1, 1);
+    public static readonly BitFieldDef FldQualifiesWorld      = new("QualifiesWorld",       "Qualifies For World Team",      0x19C, 31,  1, 1);
+    public static readonly BitFieldDef FldLoyalty             = new("Loyalty",              "Loyalty",                       0x208,  5,  7, 100);
+    public static readonly BitFieldDef FldPlayForWinner       = new("PlayForWinner",        "Play For Winner",               0x208, 12,  7, 100);
+    public static readonly BitFieldDef FldFinancialSec        = new("FinancialSecurity",    "Financial Security",            0x208, 19,  7, 100);
+    public static readonly BitFieldDef FldForceNonStarter     = new("ForceNonStarter",      "Force Non-Starter",             0x2D8, 26,  2, 2);
+    public static readonly BitFieldDef FldDraftPick           = new("DraftedPick",          "Draft Pick",                    0x2EE,  6,  6, 63);
+    public static readonly BitFieldDef FldDraftRound          = new("DraftedRound",         "Draft Round",                   0x310, 21,  4, 15);
+    public static readonly BitFieldDef FldProtectedInDraft    = new("IsProtectedInDraft",   "Protected In Expansion Draft",  0x318, 31,  1, 1);
+    public static readonly BitFieldDef FldBecomeCoach         = new("MakeACoach",           "Become a Coach After Retire",   0x324, 30,  1, 1);
+    public static readonly BitFieldDef FldRosterYear          = new("RosterYear",           "Year of Age Calculation [*]",   0x328,  0, 11, 2047);
+    public static readonly BitFieldDef FldNameShowcase        = new("JerseyNameType",       "Name Showcase",                 0x34C, 26,  2, 3);
+    public static readonly BitFieldDef FldYearsPro            = new("YearsPro",             "Years Pro",                     0x350, 21,  5, 31);
+    public static readonly BitFieldDef FldMinPotential        = new("MinPotential",         "Min Potential",                 0x370,  0,  7, 99);
+    public static readonly BitFieldDef FldMaxPotential        = new("MaxPotential",         "Max Potential",                 0x370,  7,  7, 99);
+    public static readonly BitFieldDef FldBoomPercent         = new("BoomPercent",          "Boom %",                        0x370, 14,  7, 100);
+    public static readonly BitFieldDef FldBustPercent         = new("BustPercent",          "Bust %",                        0x370, 21,  7, 100);
+    public static readonly BitFieldDef FldMustRetireNextYear  = new("MustRetireNextYear",   "Must Retire Next Year",         0x37C,  3,  1, 1);
 
     // Contract bitfields
     public static readonly BitFieldDef FldTwoWayDaysLeft   = new("TwoWayNBADaysLeft","Two-way Days Left",          0x138, 26,  6, 63);
@@ -197,6 +213,50 @@ public static class RosterSchema
 
     public static readonly string[] AllNbaRankNames = { "None", "1st Team", "2nd Team", "3rd Team" };
     public static readonly string[] AllDefRookieRankNames = { "None", "1st Team", "2nd Team" };
+
+    // Official PLAYERDATA_TYPE enum from NBA2K23.exe .rdata
+    public static readonly string[] PlayerTypeNames =
+    {
+        "Normal", "Created", "Cloned", "Online",
+        "Offseason Draft Class", "MyGM Story", "Fake", "Historic Draft Class"
+    };
+
+    // Official GLEAGUE_TEAM_ID enum from NBA2K23.exe .rdata (0..27 + 28..31 fallback)
+    public static readonly string[] GLeagueTeamNames =
+    {
+        "0 - None",
+        "1 - ONT (Ontario Clippers)",
+        "2 - AUS (Austin Spurs)",
+        "3 - CAN (Cleveland Charge)",
+        "4 - CAP (Capital City Go-Go)",
+        "5 - DEL (Delaware Blue Coats)",
+        "6 - ERI (Birmingham Squadron)",
+        "7 - FOR (Fort Wayne Mad Ants)",
+        "8 - GRA (Grand Rapids Gold)",
+        "9 - GRE (Greensboro Swarm)",
+        "10 - IOW (Iowa Wolves)",
+        "11 - LAK (Lakeland Magic)",
+        "12 - LON (Long Island Nets)",
+        "13 - MAI (Maine Celtics)",
+        "14 - MEM (Memphis Hustle)",
+        "15 - NOR (Motor City Cruise)",
+        "16 - OKC (Oklahoma City Blue)",
+        "17 - RAP (Raptors 905)",
+        "18 - REN (Stockton Kings)",
+        "19 - RIO (Rio Grande Valley Vipers)",
+        "20 - SAL (Salt Lake City Stars)",
+        "21 - SCZ (Santa Cruz Warriors)",
+        "22 - SIO (Sioux Falls Skyforce)",
+        "23 - SOU (South Bay Lakers)",
+        "24 - TEX (Texas Legends)",
+        "25 - WES (Westchester Knicks)",
+        "26 - WIN (Windy City Bulls)",
+        "27 - WIS (Wisconsin Herd)",
+        "28 - G-League Team 28",
+        "29 - G-League Team 29",
+        "30 - G-League Team 30",
+        "31 - G-League Team 31"
+    };
 
     public static readonly string[] CreatedNicknameNames =
     {

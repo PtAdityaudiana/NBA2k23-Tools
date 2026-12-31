@@ -98,6 +98,24 @@ internal sealed class RosterEditorPanel : UserControl
     private NumericUpDown _vWingspanCm = null!;
     private Label _vWingspanFmt = null!;
     private NumericUpDown _vWeight = null!;
+    private ComboBox _vPlayerType = null!;
+    private ComboBox _vGLeagueTeam = null!;
+    private ModernToggle _vIsHistoric = null!;
+    private ModernToggle _vIsActive = null!;
+    private ModernToggle _vIsHidden = null!;
+    private ModernToggle _vIsGenerated = null!;
+    private ModernToggle _vIsDraftProspect = null!;
+    private ModernToggle _vWasDrafted = null!;
+    private ModernToggle _vIsGLeagueSendDown = null!;
+    private ModernToggle _vIsGLeague = null!;
+    private ModernToggle _vRecentDraftSigning = null!;
+    private ModernToggle _vProtectedExpansion = null!;
+    private ModernToggle _vBecomeCoach = null!;
+    private ModernToggle _vMustRetire = null!;
+    private NumericUpDown _vBoomPct = null!;
+    private NumericUpDown _vBustPct = null!;
+    private NumericUpDown _vMinPot = null!;
+    private NumericUpDown _vMaxPot = null!;
 
     // === TAB 1: ATTRIBUTES ===
     private CategorizedSliderGrid _attrGrid = null!;
@@ -705,6 +723,39 @@ internal sealed class RosterEditorPanel : UserControl
         var wWrap = new Panel { Size = new Size(225, 28), BackColor = BgInset };
         wWrap.Controls.AddRange(new Control[] { _vWingspanCm, _vWingspanFmt });
 
+        _vPlayerType         = MakeDarkCombo(RosterSchema.PlayerTypeNames, 195);
+        _vGLeagueTeam        = MakeDarkCombo(RosterSchema.GLeagueTeamNames, 215);
+        _vIsHistoric         = new ModernToggle { Size = new Size(40, 22), OnColor = StatusAmber };
+        _vIsActive           = new ModernToggle { Size = new Size(40, 22), OnColor = StatusGreen };
+        _vIsHidden           = new ModernToggle { Size = new Size(40, 22), OnColor = StatusRed };
+        _vIsGenerated        = new ModernToggle { Size = new Size(40, 22), OnColor = StatusAmber };
+        _vIsDraftProspect    = new ModernToggle { Size = new Size(40, 22), OnColor = StatusAmber };
+        _vWasDrafted         = new ModernToggle { Size = new Size(40, 22), OnColor = StatusGreen };
+        _vIsGLeagueSendDown  = new ModernToggle { Size = new Size(40, 22), OnColor = StatusAmber };
+        _vIsGLeague          = new ModernToggle { Size = new Size(40, 22), OnColor = StatusAmber };
+        _vRecentDraftSigning = new ModernToggle { Size = new Size(40, 22), OnColor = StatusGreen };
+        _vProtectedExpansion = new ModernToggle { Size = new Size(40, 22), OnColor = StatusGreen };
+        _vBecomeCoach        = new ModernToggle { Size = new Size(40, 22), OnColor = StatusGreen };
+        _vMustRetire         = new ModernToggle { Size = new Size(40, 22), OnColor = StatusRed };
+
+        _vBoomPct = MakeDarkNumeric(0, 100, 62);
+        _vBustPct = MakeDarkNumeric(0, 100, 62);
+        var boomBustWrap = new Panel { Size = new Size(225, 28), BackColor = BgInset };
+        var lblBoom = new Label { Text = "Boom%", ForeColor = StatusGreen, Font = new Font("Segoe UI", 7.8f, FontStyle.Bold), AutoSize = true, Location = new Point(0, 5) };
+        _vBoomPct.Location = new Point(44, 1);
+        var lblBust = new Label { Text = "Bust%", ForeColor = StatusRed, Font = new Font("Segoe UI", 7.8f, FontStyle.Bold), AutoSize = true, Location = new Point(114, 5) };
+        _vBustPct.Location = new Point(152, 1);
+        boomBustWrap.Controls.AddRange(new Control[] { lblBoom, _vBoomPct, lblBust, _vBustPct });
+
+        _vMinPot = MakeDarkNumeric(25, 99, 62);
+        _vMaxPot = MakeDarkNumeric(25, 99, 62);
+        var potRangeWrap = new Panel { Size = new Size(225, 28), BackColor = BgInset };
+        var lblMinP = new Label { Text = "Min", ForeColor = TextMuted, Font = new Font("Segoe UI", 7.8f, FontStyle.Bold), AutoSize = true, Location = new Point(0, 5) };
+        _vMinPot.Location = new Point(30, 1);
+        var lblMaxP = new Label { Text = "Max", ForeColor = TextMuted, Font = new Font("Segoe UI", 7.8f, FontStyle.Bold), AutoSize = true, Location = new Point(102, 5) };
+        _vMaxPot.Location = new Point(134, 1);
+        potRangeWrap.Controls.AddRange(new Control[] { lblMinP, _vMinPot, lblMaxP, _vMaxPot });
+
         int r = 0;
         AddSectionHeader(grid, r++, "IDENTITY & NAMES");
         AddGridField(grid, r, 0, "First Name", _vFirst);
@@ -752,7 +803,25 @@ internal sealed class RosterEditorPanel : UserControl
         AddGridField(grid, r++, 1, "Play Type 1", _vPlayTypes[0]);
         AddGridField(grid, r, 0, "Play Type 2", _vPlayTypes[1]);
         AddGridField(grid, r++, 1, "Play Type 3", _vPlayTypes[2]);
-        AddGridField(grid, r, 0, "Play Type 4", _vPlayTypes[3]);
+        AddGridField(grid, r++, 0, "Play Type 4", _vPlayTypes[3]);
+
+        AddSectionHeader(grid, r++, "STATUS, G-LEAGUE, BOOM/BUST & RETIREMENT");
+        AddGridField(grid, r, 0, "Type", _vPlayerType);
+        AddGridField(grid, r++, 1, "G-League Team Id", _vGLeagueTeam);
+        AddGridField(grid, r, 0, "Boom Or Bust", boomBustWrap);
+        AddGridField(grid, r++, 1, "Potential Range (Min / Max)", potRangeWrap);
+        AddGridField(grid, r, 0, "Is Historic", _vIsHistoric);
+        AddGridField(grid, r++, 1, "Is Active", _vIsActive);
+        AddGridField(grid, r, 0, "Is Hidden", _vIsHidden);
+        AddGridField(grid, r++, 1, "Is Generated", _vIsGenerated);
+        AddGridField(grid, r, 0, "Is Draft Prospect", _vIsDraftProspect);
+        AddGridField(grid, r++, 1, "Was Drafted", _vWasDrafted);
+        AddGridField(grid, r, 0, "Is G-League Send Down", _vIsGLeagueSendDown);
+        AddGridField(grid, r++, 1, "Is G-League", _vIsGLeague);
+        AddGridField(grid, r, 0, "Recent Draft Signing", _vRecentDraftSigning);
+        AddGridField(grid, r++, 1, "Is Protected In Team Expansion Draft", _vProtectedExpansion);
+        AddGridField(grid, r, 0, "Become a Coach After Retirement", _vBecomeCoach);
+        AddGridField(grid, r++, 1, "Must Retire Next Year", _vMustRetire);
 
         scroll.Controls.Add(grid);
         page.Controls.Add(scroll);
@@ -1662,6 +1731,25 @@ internal sealed class RosterEditorPanel : UserControl
         _vWingspanCm.Value = Math.Clamp((decimal)Math.Round(detail.WingspanCm > 120 ? detail.WingspanCm : 208.0, 1), 140, 270);
         _vWingspanFmt.Text = RosterSchema.FormatHeight((double)_vWingspanCm.Value);
 
+        _vPlayerType.SelectedIndex = Math.Clamp(RosterSchema.ReadBitField(raw, RosterSchema.FldPlayerType), 0, RosterSchema.PlayerTypeNames.Length - 1);
+        _vGLeagueTeam.SelectedIndex = Math.Clamp(RosterSchema.ReadBitField(raw, RosterSchema.FldGLeagueTeam), 0, RosterSchema.GLeagueTeamNames.Length - 1);
+        _vIsHistoric.SetCheckedSilent(RosterSchema.ReadBitField(raw, RosterSchema.FldIsHistoric) != 0);
+        _vIsActive.SetCheckedSilent(RosterSchema.ReadBitField(raw, RosterSchema.FldIsActive) != 0);
+        _vIsHidden.SetCheckedSilent(RosterSchema.ReadBitField(raw, RosterSchema.FldIsHidden) != 0);
+        _vIsGenerated.SetCheckedSilent(RosterSchema.ReadBitField(raw, RosterSchema.FldIsGenerated) != 0);
+        _vIsDraftProspect.SetCheckedSilent(RosterSchema.ReadBitField(raw, RosterSchema.FldIsDraftProspect) != 0);
+        _vWasDrafted.SetCheckedSilent(RosterSchema.ReadBitField(raw, RosterSchema.FldWasDrafted) != 0);
+        _vIsGLeagueSendDown.SetCheckedSilent(RosterSchema.ReadBitField(raw, RosterSchema.FldIsGLeagueSendDown) != 0);
+        _vIsGLeague.SetCheckedSilent(RosterSchema.ReadBitField(raw, RosterSchema.FldIsGLeague) != 0);
+        _vRecentDraftSigning.SetCheckedSilent(RosterSchema.ReadBitField(raw, RosterSchema.FldRecentDraftSigning) != 0);
+        _vProtectedExpansion.SetCheckedSilent(RosterSchema.ReadBitField(raw, RosterSchema.FldProtectedInDraft) != 0);
+        _vBecomeCoach.SetCheckedSilent(RosterSchema.ReadBitField(raw, RosterSchema.FldBecomeCoach) != 0);
+        _vMustRetire.SetCheckedSilent(RosterSchema.ReadBitField(raw, RosterSchema.FldMustRetireNextYear) != 0);
+        _vBoomPct.Value = Math.Clamp(RosterSchema.ReadBitField(raw, RosterSchema.FldBoomPercent), 0, 100);
+        _vBustPct.Value = Math.Clamp(RosterSchema.ReadBitField(raw, RosterSchema.FldBustPercent), 0, 100);
+        _vMinPot.Value  = Math.Clamp(RosterSchema.ReadBitField(raw, RosterSchema.FldMinPotential), 25, 99);
+        _vMaxPot.Value  = Math.Clamp(RosterSchema.ReadBitField(raw, RosterSchema.FldMaxPotential), 25, 99);
+
         // 2) ATTRIBUTES
         var attrVals = new int[RosterSchema.Attributes.Length];
         for (int i = 0; i < RosterSchema.Attributes.Length; i++)
@@ -2109,6 +2197,25 @@ internal sealed class RosterEditorPanel : UserControl
         BinaryPrimitives.WriteSingleLittleEndian(raw.AsSpan(RosterSchema.OffWeightLbs, 4), (float)_vWeight.Value);
         _currentDetail.HeightCm = (double)_vHeightCm.Value;
         _currentDetail.WingspanCm = (double)_vWingspanCm.Value;
+
+        RosterSchema.WriteBitField(raw, RosterSchema.FldPlayerType, Math.Max(0, _vPlayerType.SelectedIndex));
+        RosterSchema.WriteBitField(raw, RosterSchema.FldGLeagueTeam, Math.Max(0, _vGLeagueTeam.SelectedIndex));
+        RosterSchema.WriteBitField(raw, RosterSchema.FldIsHistoric, _vIsHistoric.Checked ? 1 : 0);
+        RosterSchema.WriteBitField(raw, RosterSchema.FldIsActive, _vIsActive.Checked ? 1 : 0);
+        RosterSchema.WriteBitField(raw, RosterSchema.FldIsHidden, _vIsHidden.Checked ? 1 : 0);
+        RosterSchema.WriteBitField(raw, RosterSchema.FldIsGenerated, _vIsGenerated.Checked ? 1 : 0);
+        RosterSchema.WriteBitField(raw, RosterSchema.FldIsDraftProspect, _vIsDraftProspect.Checked ? 1 : 0);
+        RosterSchema.WriteBitField(raw, RosterSchema.FldWasDrafted, _vWasDrafted.Checked ? 1 : 0);
+        RosterSchema.WriteBitField(raw, RosterSchema.FldIsGLeagueSendDown, _vIsGLeagueSendDown.Checked ? 1 : 0);
+        RosterSchema.WriteBitField(raw, RosterSchema.FldIsGLeague, _vIsGLeague.Checked ? 1 : 0);
+        RosterSchema.WriteBitField(raw, RosterSchema.FldRecentDraftSigning, _vRecentDraftSigning.Checked ? 1 : 0);
+        RosterSchema.WriteBitField(raw, RosterSchema.FldProtectedInDraft, _vProtectedExpansion.Checked ? 1 : 0);
+        RosterSchema.WriteBitField(raw, RosterSchema.FldBecomeCoach, _vBecomeCoach.Checked ? 1 : 0);
+        RosterSchema.WriteBitField(raw, RosterSchema.FldMustRetireNextYear, _vMustRetire.Checked ? 1 : 0);
+        RosterSchema.WriteBitField(raw, RosterSchema.FldBoomPercent, (int)_vBoomPct.Value);
+        RosterSchema.WriteBitField(raw, RosterSchema.FldBustPercent, (int)_vBustPct.Value);
+        RosterSchema.WriteBitField(raw, RosterSchema.FldMinPotential, (int)_vMinPot.Value);
+        RosterSchema.WriteBitField(raw, RosterSchema.FldMaxPotential, (int)_vMaxPot.Value);
 
         // 2) ATTRIBUTES (sync Emotion back from Vitals Personality if user didn't separately change Attr[51])
         _attrGrid.CommitActiveEdit();
