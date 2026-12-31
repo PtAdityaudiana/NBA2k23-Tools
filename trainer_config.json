@@ -1,0 +1,22 @@
+{
+  "LayupPercent": 45,
+  "MidRangePercent": 35,
+  "ThreePointPercent": 30,
+  "LayupEnabled": true,
+  "MidRangeEnabled": true,
+  "ThreePointEnabled": true,
+  "StrictMode": false,
+  "BeepOnHotkey": true,
+  "AutoAttach": true,
+  "DetectMode": 3,
+  "ManualCategory": 0,
+  "AutoDetect": {
+    "BaseReg": 0,
+    "Offset": 0,
+    "LayupId": 0,
+    "MidId": 1,
+    "ThreeId": 2,
+    "LayupMaxDist": 8,
+    "ThreeMinDist": 22
+  }
+}

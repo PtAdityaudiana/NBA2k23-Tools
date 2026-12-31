@@ -1,0 +1,23 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v10.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v10.0": {
+      "NBA2K23ShotTrainer/1.0.0": {
+        "runtime": {
+          "NBA2K23ShotTrainer.dll": {}
+        }
+      }
+    }
+  },
+  "libraries": {
+    "NBA2K23ShotTrainer/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}
