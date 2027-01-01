@@ -417,14 +417,29 @@ public sealed class RosterEngine : IDisposable
 
     /// <summary>
     /// Reads all played Playoffs games (TimePeriod == 3, Status == 2) from g_Season->Schedule
-    /// and aggregates each player's Playoffs stats from g_Season->BoxScoreStatBank.
+    /// and aggregates each player's Playoffs stats & per-team stats from g_Season->BoxScoreStatBank.
     /// </summary>
     public (bool Success, int GamesPlayed, string Message) LoadPlayoffStats(
+        out Dictionary<int, SeasonStatRecord> byUniqueId,
+        out Dictionary<int, PlayoffTeamRecord> teamRecords) =>
+        LoadSeasonBoxScoreStats(targetTimePeriod: 3, out byUniqueId, out teamRecords);
+
+    /// <summary>
+    /// Reads all played Regular Season games (TimePeriod == 2, Status == 2) from g_Season->Schedule
+    /// and aggregates per-team Regular Season stats & game logs from g_Season->BoxScoreStatBank.
+    /// </summary>
+    public (bool Success, int GamesPlayed, string Message) LoadRegularSeasonTeamStats(
+        out Dictionary<int, PlayoffTeamRecord> teamRecords) =>
+        LoadSeasonBoxScoreStats(targetTimePeriod: 2, out _, out teamRecords);
+
+    private (bool Success, int GamesPlayed, string Message) LoadSeasonBoxScoreStats(
+        int targetTimePeriod,
         out Dictionary<int, SeasonStatRecord> byUniqueId,
         out Dictionary<int, PlayoffTeamRecord> teamRecords)
     {
         byUniqueId = new Dictionary<int, SeasonStatRecord>();
         teamRecords = new Dictionary<int, PlayoffTeamRecord>();
+        string label = targetTimePeriod == 3 ? "Playoffs" : "Regular Season";
 
         if (!EnsureProcess(out string err))
             return (false, 0, err);
@@ -447,10 +462,10 @@ public sealed class RosterEngine : IDisposable
         byte[] sched = new byte[ScheduleSize];
         byte[] bank  = new byte[BankSize];
         if (!ReadBytes(seasonPtr + ScheduleOffset, sched) || !ReadBytes(seasonPtr + BankOffset, bank))
-            return (false, 0, "Gagal membaca Schedule & BoxScoreStatBank Playoffs.");
+            return (false, 0, $"Gagal membaca Schedule & BoxScoreStatBank {label}.");
 
         int numGames = Math.Clamp(BinaryPrimitives.ReadInt32LittleEndian(sched.AsSpan(0x19848, 4)), 0, 1740);
-        int playoffGames = 0;
+        int matchedGames = 0;
 
         var totals = new Dictionary<int, int[]>(); // [gp, gs, pts, orb, drb, ast, stl, blk, tov, fgm, fga, tpm, tpa, ftm, fta, min, pf, pm]
         var lineAddrs = new Dictionary<int, List<long>>();
@@ -462,9 +477,9 @@ public sealed class RosterEngine : IDisposable
             uint flags = BinaryPrimitives.ReadUInt32LittleEndian(sched.AsSpan(off + 0x38, 4));
             int timePeriod = (int)((flags >> 6) & 7);
             int status     = (int)((flags >> 11) & 3);
-            if (timePeriod != 3 || status != 2) continue; // 3 = PLAYOFFS, 2 = PLAYED
+            if (timePeriod != targetTimePeriod || status != 2) continue; // 2=REG, 3=PLAYOFFS; Status 2=PLAYED
 
-            playoffGames++;
+            matchedGames++;
             int homeTid = BinaryPrimitives.ReadUInt16LittleEndian(sched.AsSpan(off + 0x0C, 2));
             int awayTid = BinaryPrimitives.ReadUInt16LittleEndian(sched.AsSpan(off + 0x0E, 2));
             if (!teamRecords.TryGetValue(homeTid, out var homeRec)) { homeRec = new PlayoffTeamRecord(homeTid); teamRecords[homeTid] = homeRec; }
@@ -516,6 +531,8 @@ public sealed class RosterEngine : IDisposable
                 if (k < nHome) homeTot = homeTot.Add(in lineTot);
                 else awayTot = awayTot.Add(in lineTot);
 
+                if (targetTimePeriod != 3) continue; // Regular Season player stats come from SeasonStats table
+
                 // Skip DNP entries (0 min & 0 stats)
                 if (min == 0 && pts == 0 && orb == 0 && drb == 0 && ast == 0 && stl == 0 && blk == 0 && fga == 0 && fta == 0 && tov == 0)
                     continue;
@@ -547,6 +564,8 @@ public sealed class RosterEngine : IDisposable
                 lineAddrs[pid].Add(seasonPtr + BankOffset + lo);
                 playerTid[pid] = k < nHome ? homeTid : awayTid;
             }
+
+            if (homeTot.Pts == 0 && awayTot.Pts == 0) continue;
 
             if (homeTot.Pts > awayTot.Pts) { homeRec.Wins++; awayRec.Losses++; }
             else if (awayTot.Pts > homeTot.Pts) { awayRec.Wins++; homeRec.Losses++; }
@@ -594,7 +613,7 @@ public sealed class RosterEngine : IDisposable
             byUniqueId[pid] = rec;
         }
 
-        return (true, playoffGames, $"Playoffs dimuat: {playoffGames} game, {teamRecords.Count} tim, {byUniqueId.Count} pemain.");
+        return (true, matchedGames, $"{label} dimuat: {matchedGames} game, {teamRecords.Count} tim" + (targetTimePeriod == 3 ? $", {byUniqueId.Count} pemain." : "."));
     }
 
     private void SavePlayoffBoxScores(SeasonStatRecord agg)

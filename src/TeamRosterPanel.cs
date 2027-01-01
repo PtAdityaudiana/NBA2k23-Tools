@@ -66,7 +66,7 @@ internal sealed class TeamRosterPanel : UserControl
 
     private bool _hasLoadedOnce;
     private bool _suppressEvents;
-    private int _activeView; // 0=Season Stats, 1=Vitals, 2=Attributes, 3=Tendencies, 4=Contract
+    private int _activeView; // 0=Player Stats, 1=Team Stats, 2=Vitals, 3=Attributes, 4=Tendencies, 5=Contract
     private string _subGroupFilter = "All";
     private string _sortColKey = "PPG";
     private bool _sortDesc = true;
@@ -366,7 +366,7 @@ internal sealed class TeamRosterPanel : UserControl
             Dock = DockStyle.Fill,
             Items = _isPlayoffs
                 ? new[] { "Playoff Stats", "Team Stats" }
-                : new[] { "Season Stats", "Vitals & OVR", "Attributes", "Tendencies", "Contract" },
+                : new[] { "Season Stats", "Team Stats", "Vitals & OVR", "Attributes", "Tendencies", "Contract" },
             TrackColor = BgInset,
             ActiveFill = BgControl,
             ActiveText = TextPrimary,
@@ -379,7 +379,7 @@ internal sealed class TeamRosterPanel : UserControl
             _activeView = _viewTabs.SelectedIndex;
             if (!_isPlayoffs)
             {
-                _subGroupFilter = _activeView == 2 ? "Inside Scoring" : (_activeView == 3 ? "Finishing" : "All");
+                _subGroupFilter = _activeView == 3 ? "Inside Scoring" : (_activeView == 4 ? "Finishing" : "All");
                 _sortColKey = _activeView == 0 ? "PPG" : "OVR";
                 _sortDesc = true;
             }
@@ -530,6 +530,7 @@ internal sealed class TeamRosterPanel : UserControl
         }
         else
         {
+            _roster.LoadRegularSeasonTeamStats(out _playoffRecords);
             _teams = teams.Where(t => t.PlayerCount > 0 || t.Index < 30).OrderBy(t => t.TeamId).ToList();
         }
 
@@ -600,8 +601,8 @@ internal sealed class TeamRosterPanel : UserControl
             nameRect, selected ? TextPrimary : TextSecondary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
         var subRect = new Rectangle(e.Bounds.Left + 10, e.Bounds.Top + 21, e.Bounds.Width - 46, 15);
-        string subText = _isPlayoffs && _playoffRecords.TryGetValue(t.TeamId, out var poRec)
-            ? $"Playoffs {poRec.Display}  •  ID {t.TeamId}"
+        string subText = _playoffRecords.TryGetValue(t.TeamId, out var recItem)
+            ? (_isPlayoffs ? $"Playoffs {recItem.Display}  •  ID {t.TeamId}" : $"Record {recItem.Display}  •  ID {t.TeamId}")
             : $"Team ID {t.TeamId}";
         TextRenderer.DrawText(g, subText, new Font("Segoe UI", 7.3f),
             subRect, _isPlayoffs ? StatusAmber : TextMuted, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
@@ -641,10 +642,10 @@ internal sealed class TeamRosterPanel : UserControl
 
         double avgOvr = rows.Count > 0 ? rows.Average(r => r.Detail.Summary.Ovr) : 0;
         _lblTeamTitle.Text = team.FullName;
-        string poBadge = _isPlayoffs && _playoffRecords.TryGetValue(team.TeamId, out var rec)
-            ? $"Playoffs {rec.Display}  •  "
+        string recBadge = _playoffRecords.TryGetValue(team.TeamId, out var rec)
+            ? (_isPlayoffs ? $"Playoffs {rec.Display}  •  " : $"Record {rec.Display}  •  ")
             : "";
-        _lblTeamMeta.Text = $"{poBadge}{rows.Count} Pemain  •  Avg OVR {avgOvr:F1}  •  2x klik nama = Full Editor";
+        _lblTeamMeta.Text = $"{recBadge}{rows.Count} Pemain  •  Avg OVR {avgOvr:F1}  •  2x klik nama = Full Editor";
         UpdateDirtyLabel();
 
         RebuildSubFilterBar();
@@ -678,7 +679,7 @@ internal sealed class TeamRosterPanel : UserControl
         }
         (string Group, string Label)[]? groups = _activeView switch
         {
-            2 => new[]
+            3 => new[]
             {
                 ("Inside Scoring", "Inside"),
                 ("Outside Scoring", "Outside"),
@@ -689,7 +690,7 @@ internal sealed class TeamRosterPanel : UserControl
                 ("Mental & Potential", "Mental"),
                 ("Durability", "Durability")
             },
-            3 => new[]
+            4 => new[]
             {
                 ("Finishing", "Finishing"),
                 ("Shooting", "Shooting"),
@@ -794,7 +795,7 @@ internal sealed class TeamRosterPanel : UserControl
                 cols.Add(StatIntCol("PM", "+/-", 56, RosterSchema.StatPlusMinus, -30000, 30000));
                 break;
 
-            case 1: // VITALS & OVR
+            case 2: // VITALS & OVR
                 cols.Add(new("OVR", "OVR", 62, false, false, true,
                     r => (int)r.Detail.RawBytes[RosterSchema.OffOverall],
                     r => (int)r.Detail.RawBytes[RosterSchema.OffOverall],
@@ -821,7 +822,7 @@ internal sealed class TeamRosterPanel : UserControl
                 cols.Add(BitBoolCol("RET", "Retire",  56, RosterSchema.FldMustRetireNextYear));
                 break;
 
-            case 2: // ATTRIBUTES (by selected group)
+            case 3: // ATTRIBUTES (by selected group)
                 cols.Add(new("OVR", "OVR", 62, false, false, true,
                     r => (int)r.Detail.RawBytes[RosterSchema.OffOverall],
                     r => (int)r.Detail.RawBytes[RosterSchema.OffOverall],
@@ -837,7 +838,7 @@ internal sealed class TeamRosterPanel : UserControl
                 }
                 break;
 
-            case 3: // TENDENCIES (by selected group)
+            case 4: // TENDENCIES (by selected group)
                 foreach (var t in RosterSchema.Tendencies.Where(x => x.Group == _subGroupFilter))
                 {
                     int idx = t.Index;
@@ -849,7 +850,7 @@ internal sealed class TeamRosterPanel : UserControl
                 }
                 break;
 
-            case 4: // CONTRACT
+            case 5: // CONTRACT
                 cols.Add(new("OVR", "OVR", 62, true, false, true,
                     r => r.Detail.Summary.Ovr, r => r.Detail.Summary.Ovr, null));
                 cols.Add(BitIntCol("OYRS", "Orig Yrs", 68, RosterSchema.FldOrigContractYrs, 0, 7));
@@ -1045,7 +1046,7 @@ internal sealed class TeamRosterPanel : UserControl
     // =========================================================================
     private void RebuildGrid()
     {
-        if (_isPlayoffs && _activeView == 1)
+        if (_activeView == 1)
         {
             RebuildPlayoffTeamStatsGrid();
             return;
@@ -1279,7 +1280,7 @@ internal sealed class TeamRosterPanel : UserControl
 
     private void OnGridHeaderClick(object? sender, DataGridViewCellMouseEventArgs e)
     {
-        if (_isPlayoffs && _activeView == 1) return;
+        if (_activeView == 1) return;
         if (e.ColumnIndex < 0 || e.ColumnIndex >= _activeCols.Count) return;
         string clickedKey = _activeCols[e.ColumnIndex].Key;
         if (_sortColKey == clickedKey) _sortDesc = !_sortDesc;
@@ -1295,7 +1296,7 @@ internal sealed class TeamRosterPanel : UserControl
 
     private void OnGridCellEndEdit(object? sender, DataGridViewCellEventArgs e)
     {
-        if (_suppressEvents || (_isPlayoffs && _activeView == 1) || e.RowIndex < 0 || e.ColumnIndex < 0) return;
+        if (_suppressEvents || _activeView == 1 || e.RowIndex < 0 || e.ColumnIndex < 0) return;
         var dgvRow = _grid.Rows[e.RowIndex];
         if (dgvRow.Tag is not TeamRowState state) return;
         var spec = _activeCols[e.ColumnIndex];
@@ -1372,8 +1373,8 @@ internal sealed class TeamRosterPanel : UserControl
         int defaultIdx = 0;
         for (int i = 0; i < _teams.Count; i++)
         {
-            string extra = _isPlayoffs && _playoffRecords.TryGetValue(_teams[i].TeamId, out var pr)
-                ? $"  (Playoffs {pr.Display} • {_teams[i].PlayerCount} pemain)"
+            string extra = _playoffRecords.TryGetValue(_teams[i].TeamId, out var pr)
+                ? (_isPlayoffs ? $"  (Playoffs {pr.Display} • {_teams[i].PlayerCount} pemain)" : $"  ({pr.Display} • {_teams[i].PlayerCount} pemain)")
                 : $"  ({_teams[i].PlayerCount} pemain)";
             cmbTeam.Items.Add(_teams[i].DisplayLabel + extra);
             if (_selectedTeam != null && _teams[i].Index == _selectedTeam.Index) defaultIdx = i;
@@ -1405,7 +1406,7 @@ internal sealed class TeamRosterPanel : UserControl
         {
             Text = _isPlayoffs
                 ? "Urutan sheet: 1. Playoff Stats • 2. Team Stats"
-                : "Urutan sheet: 1. Season Stats • 2. Vitals & OVR • 3. Attributes • 4. Tendencies • 5. Contract",
+                : "Urutan sheet: 1. Season Stats • 2. Team Stats • 3. Vitals & OVR • 4. Attributes • 5. Tendencies • 6. Contract",
             UseMnemonic = false,
             ForeColor = TextMuted,
             Font = new Font("Segoe UI", 7.9f),
@@ -1424,8 +1425,8 @@ internal sealed class TeamRosterPanel : UserControl
             else
             {
                 lblHint.Text = segFmt.SelectedIndex == 0
-                    ? "Urutan sheet .xlsx: 1. Season Stats • 2. Vitals & OVR • 3. Attributes • 4. Tendencies • 5. Contract (header beku, filter & lebar otomatis)."
-                    : "File .csv UTF-8 BOM berisi seluruh tabel rapi mulai dari Season Stats, Vitals & OVR, Attributes, Tendencies, hingga Contract.";
+                    ? "Urutan sheet .xlsx: 1. Season Stats • 2. Team Stats • 3. Vitals & OVR • 4. Attributes • 5. Tendencies • 6. Contract."
+                    : "File .csv UTF-8 BOM berisi seluruh tabel rapi mulai dari Season Stats, Team Stats, Vitals & OVR, Attributes, Tendencies, hingga Contract.";
             }
         };
 
@@ -1511,7 +1512,7 @@ internal sealed class TeamRosterPanel : UserControl
 
         try
         {
-            PlayoffTeamRecord? poRec = _isPlayoffs && _playoffRecords.TryGetValue(chosenTeam.TeamId, out var pr) ? pr : null;
+            PlayoffTeamRecord? poRec = _playoffRecords.TryGetValue(chosenTeam.TeamId, out var pr) ? pr : null;
             TeamRosterExporter.ExportTeam(chosenTeam, exportDetails, sfd.FileName, format, _isPlayoffs, poRec, _teamNameById);
             string fname = Path.GetFileName(sfd.FileName);
             _lblSaveState.Text = $"Export sukses: {fname}";
@@ -1550,7 +1551,7 @@ internal sealed class TeamRosterPanel : UserControl
             _roster.LoadPlayoffStats(out _playoffStatsByUid, out _playoffRecords);
 
         _suppressEvents = true;
-        if (_isPlayoffs && _activeView == 1)
+        if (_activeView == 1)
         {
             RebuildPlayoffTeamStatsGrid();
         }

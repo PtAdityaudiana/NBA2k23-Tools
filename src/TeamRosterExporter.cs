@@ -81,14 +81,16 @@ internal static class TeamRosterExporter
             return new List<ExportSheet>
             {
                 BuildStatsSheet("Playoff Stats", byPpg, true, $"{team.FullName} — Playoff Stats ({poTag}) | Exported {stamp}"),
-                BuildPlayoffTeamStatsSheet(team, byPpg, playoffRecord, teamNames, $"{team.FullName} — Team Stats ({poTag}) | Exported {stamp}")
+                BuildTeamStatsSheet(team, byPpg, true, playoffRecord, teamNames, $"{team.FullName} — Team Stats ({poTag}) | Exported {stamp}")
             };
         }
 
         string statsTag = byPpg.FirstOrDefault(p => p.Seasons.Count > 0)?.Seasons[0].HistoryLabel ?? "Current Season";
+        string regTeamTag = playoffRecord != null ? $"Regular Season {playoffRecord.Display}" : statsTag;
         return new List<ExportSheet>
         {
             BuildStatsSheet("Season Stats", byPpg, false, $"{team.FullName} — Season Stats ({statsTag}) | Exported {stamp}"),
+            BuildTeamStatsSheet(team, byPpg, false, playoffRecord, teamNames, $"{team.FullName} — Team Stats ({regTeamTag}) | Exported {stamp}"),
             BuildVitalsSheet(team, byOvr, $"{team.FullName} — Vitals & OVR ({byOvr.Count} Players) | Exported {stamp}"),
             BuildAttributesSheet(team, byOvr, $"{team.FullName} — Attributes (57) | Exported {stamp}"),
             BuildTendenciesSheet(team, byOvr, $"{team.FullName} — Tendencies (99) | Exported {stamp}"),
@@ -97,11 +99,12 @@ internal static class TeamRosterExporter
     }
 
     // =========================================================================
-    // PLAYOFFS SHEET 2: TEAM STATS (AVG, OPP AVG, DIFF, TOTALS, GAME LOG)
+    // SHEET 2: TEAM STATS (AVG, OPP AVG, DIFF, TOTALS, GAME LOG)
     // =========================================================================
-    private static ExportSheet BuildPlayoffTeamStatsSheet(
+    private static ExportSheet BuildTeamStatsSheet(
         RosterTeamInfo team,
         List<RosterPlayerDetail> players,
+        bool isPlayoffs,
         PlayoffTeamRecord? rec,
         IReadOnlyDictionary<int, string>? teamNames,
         string title)
@@ -119,13 +122,13 @@ internal static class TeamRosterExporter
         PlayoffTeamStatTotals op = rec?.OppTotals ?? default;
         int games = rec?.Games ?? 0;
 
-        // Fallback if only player PlayoffStats were provided without box-score totals
+        // Fallback if only player stats were provided without box-score totals
         if (tm.Fga == 0 && tm.Pts == 0 && players.Count > 0)
         {
             int maxGp = 0;
             foreach (var p in players)
             {
-                var ps = p.PlayoffStats;
+                var ps = isPlayoffs ? p.PlayoffStats : (p.Seasons.Count > 0 ? p.Seasons[0] : null);
                 if (ps == null) continue;
                 maxGp = Math.Max(maxGp, ps.GetField(RosterSchema.StatGP));
                 var line = new PlayoffTeamStatTotals(

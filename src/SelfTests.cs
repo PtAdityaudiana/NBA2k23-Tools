@@ -270,7 +270,7 @@ public static class SelfTests
             TeamRosterExporter.ExportTeam(team, new[] { detail }, tmpXlsx, RosterExportFormat.Xlsx);
             TeamRosterExporter.ExportTeam(team, new[] { detail }, tmpCsv, RosterExportFormat.Csv);
 
-            // Verify XLSX archive & sheet order (Season Stats MUST be Sheet 1!)
+            // Verify XLSX archive & sheet order (Season Stats MUST be Sheet 1, Team Stats Sheet 2!)
             using (var zip = ZipFile.OpenRead(tmpXlsx))
             {
                 var wbEntry = zip.GetEntry("xl/workbook.xml");
@@ -278,13 +278,14 @@ public static class SelfTests
                 using var sr = new StreamReader(wbEntry!.Open());
                 string wbXml = sr.ReadToEnd();
                 int idxStats = wbXml.IndexOf("name=\"Season Stats\"", StringComparison.Ordinal);
+                int idxTmSt  = wbXml.IndexOf("name=\"Team Stats\"", StringComparison.Ordinal);
                 int idxVit   = wbXml.IndexOf("name=\"Vitals &amp; OVR\"", StringComparison.Ordinal);
                 int idxAttr  = wbXml.IndexOf("name=\"Attributes\"", StringComparison.Ordinal);
                 int idxTend  = wbXml.IndexOf("name=\"Tendencies\"", StringComparison.Ordinal);
                 int idxCont  = wbXml.IndexOf("name=\"Contract\"", StringComparison.Ordinal);
-                Assert(idxStats > 0 && idxStats < idxVit && idxVit < idxAttr && idxAttr < idxTend && idxTend < idxCont,
+                Assert(idxStats > 0 && idxStats < idxTmSt && idxTmSt < idxVit && idxVit < idxAttr && idxAttr < idxTend && idxTend < idxCont,
                     $"Unexpected XLSX sheet order: {wbXml}");
-                Assert(zip.GetEntry("xl/worksheets/sheet1.xml") != null && zip.GetEntry("xl/worksheets/sheet5.xml") != null,
+                Assert(zip.GetEntry("xl/worksheets/sheet1.xml") != null && zip.GetEntry("xl/worksheets/sheet6.xml") != null,
                     "Missing worksheet entries");
             }
 
@@ -325,7 +326,7 @@ public static class SelfTests
                 if (File.Exists(tmpPoXlsx)) File.Delete(tmpPoXlsx);
             }
 
-            Console.WriteLine("[PASS] TeamRosterExporter Regular (5 sheets) + Playoffs (2 sheets: Playoff Stats & Team Stats) .xlsx & .csv.");
+            Console.WriteLine("[PASS] TeamRosterExporter Regular (6 sheets incl. Team Stats) + Playoffs (2 sheets) .xlsx & .csv.");
         }
         finally
         {
