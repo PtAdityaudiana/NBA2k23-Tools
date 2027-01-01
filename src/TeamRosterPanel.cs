@@ -32,8 +32,11 @@ internal sealed class TeamRosterPanel : UserControl
     private sealed class TeamRowState
     {
         public RosterPlayerDetail Detail { get; init; } = null!;
+        public bool IsPlayoffs { get; init; }
         public bool Dirty { get; set; }
-        public SeasonStatRecord? CurrentSeason => Detail.Seasons.Count > 0 ? Detail.Seasons[0] : null;
+        public SeasonStatRecord? CurrentSeason => IsPlayoffs
+            ? Detail.PlayoffStats
+            : (Detail.Seasons.Count > 0 ? Detail.Seasons[0] : null);
     }
 
     private sealed record ColSpec(
@@ -50,10 +53,14 @@ internal sealed class TeamRosterPanel : UserControl
     private readonly RosterEngine _roster = new();
     private readonly Action<string, Color?> _onStatusLog;
     private readonly Action<int> _onOpenFullPlayer;
+    private readonly bool _isPlayoffs;
 
     private List<RosterPlayerSummary> _allPlayers = new();
     private List<RosterTeamInfo> _teams = new();
     private List<RosterTeamInfo> _filteredTeams = new();
+    private Dictionary<int, string> _teamNameById = new();
+    private Dictionary<int, SeasonStatRecord> _playoffStatsByUid = new();
+    private Dictionary<int, PlayoffTeamRecord> _playoffRecords = new();
     private RosterTeamInfo? _selectedTeam;
     private List<TeamRowState> _teamRows = new();
 
@@ -87,10 +94,11 @@ internal sealed class TeamRosterPanel : UserControl
     private FlowLayoutPanel _subFilterFlow = null!;
     private DataGridView _grid = null!;
 
-    public TeamRosterPanel(Action<string, Color?> onStatusLog, Action<int> onOpenFullPlayer)
+    public TeamRosterPanel(Action<string, Color?> onStatusLog, Action<int> onOpenFullPlayer, bool isPlayoffs = false)
     {
         _onStatusLog = onStatusLog;
         _onOpenFullPlayer = onOpenFullPlayer;
+        _isPlayoffs = isPlayoffs;
 
         Dock = DockStyle.Fill;
         BackColor = BgWindow;
@@ -173,7 +181,7 @@ internal sealed class TeamRosterPanel : UserControl
 
         _lblTeamCount = new Label
         {
-            Text = "0 tim liga",
+            Text = _isPlayoffs ? "0 tim playoffs" : "0 tim liga",
             ForeColor = TextMuted,
             Font = new Font("Consolas", 8.2f),
             Location = new Point(2, 40),
@@ -227,7 +235,9 @@ internal sealed class TeamRosterPanel : UserControl
         _lblEmptyMsg = new Label
         {
             Dock = DockStyle.Fill,
-            Text = "Team Roster Editor\n\nKlik 'Refresh' untuk memuat 30 tim aktif dari NBA2K23.exe,\nlalu pilih tim di sebelah kiri untuk mengedit seluruh pemain tim sekaligus.",
+            Text = _isPlayoffs
+                ? "Playoffs Team Roster Editor\n\nKlik 'Refresh' untuk memuat tim & statistik Playoffs aktif dari NBA2K23.exe."
+                : "Team Roster Editor\n\nKlik 'Refresh' untuk memuat 30 tim aktif dari NBA2K23.exe,\nlalu pilih tim di sebelah kiri untuk mengedit seluruh pemain tim sekaligus.",
             ForeColor = TextMuted,
             Font = new Font("Segoe UI", 9.5f),
             TextAlign = ContentAlignment.MiddleCenter
@@ -354,7 +364,9 @@ internal sealed class TeamRosterPanel : UserControl
         _viewTabs = new SegmentedControl
         {
             Dock = DockStyle.Fill,
-            Items = new[] { "Season Stats", "Vitals & OVR", "Attributes", "Tendencies", "Contract" },
+            Items = _isPlayoffs
+                ? new[] { "Playoff Stats", "Team Stats" }
+                : new[] { "Season Stats", "Vitals & OVR", "Attributes", "Tendencies", "Contract" },
             TrackColor = BgInset,
             ActiveFill = BgControl,
             ActiveText = TextPrimary,
@@ -365,9 +377,17 @@ internal sealed class TeamRosterPanel : UserControl
         _viewTabs.SelectedIndexChanged += (_, _) =>
         {
             _activeView = _viewTabs.SelectedIndex;
-            _subGroupFilter = _activeView == 2 ? "Inside Scoring" : (_activeView == 3 ? "Finishing" : "All");
-            _sortColKey = _activeView == 0 ? "PPG" : "OVR";
-            _sortDesc = true;
+            if (!_isPlayoffs)
+            {
+                _subGroupFilter = _activeView == 2 ? "Inside Scoring" : (_activeView == 3 ? "Finishing" : "All");
+                _sortColKey = _activeView == 0 ? "PPG" : "OVR";
+                _sortDesc = true;
+            }
+            else
+            {
+                _sortColKey = "PPG";
+                _sortDesc = true;
+            }
             RebuildSubFilterBar();
             RebuildGrid();
         };
@@ -478,26 +498,55 @@ internal sealed class TeamRosterPanel : UserControl
         if (!ok)
         {
             if (!silentIfNotRunning) _onStatusLog($"[TeamRoster] {msg}", StatusAmber);
-            _lblEmptyMsg.Text = $"Team Roster Editor\n\n{msg}\n\nKlik 'Refresh' setelah membuka MyLeague / Roster di NBA 2K23.";
+            _lblEmptyMsg.Text = $"{(_isPlayoffs ? "Playoffs Roster Editor" : "Team Roster Editor")}\n\n{msg}\n\nKlik 'Refresh' setelah membuka MyLeague / Roster di NBA 2K23.";
             return;
         }
 
         _allPlayers = players;
-        // Show active league teams (teams with active players)
-        _teams = teams.Where(t => t.PlayerCount > 0 || t.Index < 30).OrderBy(t => t.TeamId).ToList();
+        _teamNameById = teams.GroupBy(t => t.TeamId).ToDictionary(g => g.Key, g => g.First().FullName);
+        if (_isPlayoffs)
+        {
+            var (poOk, poGames, poMsg) = _roster.LoadPlayoffStats(out _playoffStatsByUid, out _playoffRecords);
+            if (!poOk || poGames == 0)
+            {
+                _teams = new List<RosterTeamInfo>();
+                _teamRows.Clear();
+                _selectedTeam = null;
+                _workspaceHost.Visible = false;
+                _emptyOverlay.Visible = true;
+                _lblEmptyMsg.Text = "Playoffs Team Roster\n\nBelum ada pertandingan Playoffs yang dimainkan di save MyLeague saat ini.\nMainkan atau simulasikan minimal 1 game Playoffs lalu klik 'Refresh'.";
+                ApplyTeamFilter();
+                if (!silentIfNotRunning) _onStatusLog($"[PlayoffsRoster] {poMsg}", StatusAmber);
+                return;
+            }
+
+            _teams = teams
+                .Where(t => _playoffRecords.ContainsKey(t.TeamId))
+                .OrderByDescending(t => _playoffRecords[t.TeamId].Wins)
+                .ThenBy(t => _playoffRecords[t.TeamId].Losses)
+                .ThenBy(t => t.TeamId)
+                .ToList();
+            msg = poMsg;
+        }
+        else
+        {
+            _teams = teams.Where(t => t.PlayerCount > 0 || t.Index < 30).OrderBy(t => t.TeamId).ToList();
+        }
+
         ApplyTeamFilter();
 
         if (_selectedTeam != null)
         {
             var match = _teams.FirstOrDefault(t => t.Index == _selectedTeam.Index);
             if (match != null) LoadSelectedTeam(match);
+            else if (_filteredTeams.Count > 0) _lstTeams.SelectedIndex = 0;
         }
         else if (_filteredTeams.Count > 0)
         {
             _lstTeams.SelectedIndex = 0;
         }
 
-        _onStatusLog($"[TeamRoster] {msg}", StatusGreen);
+        _onStatusLog($"[{(_isPlayoffs ? "PlayoffsRoster" : "TeamRoster")}] {msg}", StatusGreen);
     }
 
     private void ApplyTeamFilter()
@@ -509,7 +558,7 @@ internal sealed class TeamRosterPanel : UserControl
                 t.FullName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                 t.TeamId.ToString().Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
 
-        _lblTeamCount.Text = $"{_filteredTeams.Count} tim liga";
+        _lblTeamCount.Text = _isPlayoffs ? $"{_filteredTeams.Count} tim playoffs" : $"{_filteredTeams.Count} tim liga";
 
         int prevTeamIdx = _selectedTeam?.Index ?? -1;
         _suppressEvents = true;
@@ -551,8 +600,11 @@ internal sealed class TeamRosterPanel : UserControl
             nameRect, selected ? TextPrimary : TextSecondary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
         var subRect = new Rectangle(e.Bounds.Left + 10, e.Bounds.Top + 21, e.Bounds.Width - 46, 15);
-        TextRenderer.DrawText(g, $"Team ID {t.TeamId}", new Font("Segoe UI", 7.3f),
-            subRect, TextMuted, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        string subText = _isPlayoffs && _playoffRecords.TryGetValue(t.TeamId, out var poRec)
+            ? $"Playoffs {poRec.Display}  •  ID {t.TeamId}"
+            : $"Team ID {t.TeamId}";
+        TextRenderer.DrawText(g, subText, new Font("Segoe UI", 7.3f),
+            subRect, _isPlayoffs ? StatusAmber : TextMuted, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
         var pill = new RectangleF(e.Bounds.Right - 34, e.Bounds.Top + 10, 26, 20);
         using (var pp = GdiHelpers.CreateRoundedRect(pill, 5f))
@@ -576,7 +628,11 @@ internal sealed class TeamRosterPanel : UserControl
         {
             var detail = _roster.LoadPlayerDetail(s);
             if (detail != null)
-                rows.Add(new TeamRowState { Detail = detail });
+            {
+                if (_isPlayoffs && _playoffStatsByUid.TryGetValue(s.UniqueId, out var poStats))
+                    detail.PlayoffStats = poStats;
+                rows.Add(new TeamRowState { Detail = detail, IsPlayoffs = _isPlayoffs });
+            }
         }
 
         _teamRows = rows;
@@ -585,7 +641,10 @@ internal sealed class TeamRosterPanel : UserControl
 
         double avgOvr = rows.Count > 0 ? rows.Average(r => r.Detail.Summary.Ovr) : 0;
         _lblTeamTitle.Text = team.FullName;
-        _lblTeamMeta.Text = $"{rows.Count} Pemain  •  Avg OVR {avgOvr:F1}  •  2x klik nama = Full Editor";
+        string poBadge = _isPlayoffs && _playoffRecords.TryGetValue(team.TeamId, out var rec)
+            ? $"Playoffs {rec.Display}  •  "
+            : "";
+        _lblTeamMeta.Text = $"{poBadge}{rows.Count} Pemain  •  Avg OVR {avgOvr:F1}  •  2x klik nama = Full Editor";
         UpdateDirtyLabel();
 
         RebuildSubFilterBar();
@@ -612,6 +671,11 @@ internal sealed class TeamRosterPanel : UserControl
     private void RebuildSubFilterBar()
     {
         _subFilterFlow.Controls.Clear();
+        if (_isPlayoffs)
+        {
+            _subFilterBar.Visible = false;
+            return;
+        }
         (string Group, string Label)[]? groups = _activeView switch
         {
             2 => new[]
@@ -689,8 +753,18 @@ internal sealed class TeamRosterPanel : UserControl
 
         switch (_activeView)
         {
-            case 0: // SEASON STATS (matches user's exact reference columns!)
-                cols.Add(StatIntCol("GP", "GP", 46, RosterSchema.StatGP, 0, 127));
+            case 0: // SEASON STATS / PLAYOFF STATS
+                if (_isPlayoffs)
+                {
+                    cols.Add(new("GP", "GP", 46, true, false, false,
+                        r => r.CurrentSeason != null ? r.CurrentSeason.GetField(RosterSchema.StatGP) : 0,
+                        r => r.CurrentSeason != null ? r.CurrentSeason.GetField(RosterSchema.StatGP).ToString() : "0",
+                        null));
+                }
+                else
+                {
+                    cols.Add(StatIntCol("GP", "GP", 46, RosterSchema.StatGP, 0, 127));
+                }
                 cols.Add(StatIntCol("GS", "GS", 46, RosterSchema.StatGS, 0, 127));
                 cols.Add(new("PPG", "PPG", 56, true, false, true,
                     r => StatPerGame(r, RosterSchema.StatPTS),
@@ -820,7 +894,11 @@ internal sealed class TeamRosterPanel : UserControl
             (r, v) =>
             {
                 if (r.CurrentSeason == null) return;
-                if (TryInt(v, min, max, out int n)) r.CurrentSeason.SetField(def, n);
+                if (TryInt(v, min, max, out int n))
+                {
+                    r.CurrentSeason.SetField(def, n);
+                    if (r.CurrentSeason.IsPlayoffAggregate) r.CurrentSeason.PlayoffDirty = true;
+                }
             });
 
     private static ColSpec StatPgCol(string key, string hdr, int w, string editKey, Func<TeamRowState, double> getPg) =>
@@ -951,6 +1029,7 @@ internal sealed class TeamRosterPanel : UserControl
                 break;
             }
         }
+        if (rec.IsPlayoffAggregate) rec.PlayoffDirty = true;
     }
 
     private static void RecalcPts(SeasonStatRecord rec)
@@ -966,6 +1045,12 @@ internal sealed class TeamRosterPanel : UserControl
     // =========================================================================
     private void RebuildGrid()
     {
+        if (_isPlayoffs && _activeView == 1)
+        {
+            RebuildPlayoffTeamStatsGrid();
+            return;
+        }
+
         _suppressEvents = true;
         _grid.SuspendLayout();
         _grid.Columns.Clear();
@@ -1020,6 +1105,147 @@ internal sealed class TeamRosterPanel : UserControl
         _suppressEvents = false;
     }
 
+    private void RebuildPlayoffTeamStatsGrid()
+    {
+        _suppressEvents = true;
+        _grid.SuspendLayout();
+        _grid.Columns.Clear();
+        _grid.Rows.Clear();
+        _activeCols.Clear();
+
+        var colDefs = new (string Key, string Header, int Width, bool Accent)[]
+        {
+            ("METRIC", "METRIC / GAME", 214, false),
+            ("RES",    "W-L / RES",      88, false),
+            ("PTS",    "PTS",            56, true),
+            ("OPP",    "OPP",            56, false),
+            ("DIFF",   "+/-",            58, true),
+            ("OREB",   "OREB",           54, false),
+            ("DREB",   "DREB",           54, false),
+            ("REB",    "REB",            54, true),
+            ("AST",    "AST",            52, false),
+            ("STL",    "STL",            52, false),
+            ("BLK",    "BLK",            52, false),
+            ("TOV",    "TOV",            52, false),
+            ("FGM",    "FGM",            54, false),
+            ("FGA",    "FGA",            54, false),
+            ("FGPCT",  "FG%",            58, true),
+            ("3PM",    "3PM",            52, false),
+            ("3PA",    "3PA",            52, false),
+            ("3PPCT",  "3P%",            58, true),
+            ("FTM",    "FTM",            52, false),
+            ("FTA",    "FTA",            52, false),
+            ("FTPCT",  "FT%",            58, true),
+            ("PF",     "PF",             48, false)
+        };
+
+        for (int c = 0; c < colDefs.Length; c++)
+        {
+            var cd = colDefs[c];
+            var col = new DataGridViewTextBoxColumn
+            {
+                Name = cd.Key,
+                HeaderText = cd.Header,
+                Width = cd.Width,
+                ReadOnly = true,
+                SortMode = DataGridViewColumnSortMode.NotSortable,
+                Frozen = c == 0
+            };
+            if (c == 0)
+            {
+                col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
+                col.DefaultCellStyle.Font = new Font("Segoe UI", 8.6f, FontStyle.Bold);
+                col.DefaultCellStyle.Padding = new Padding(8, 0, 4, 0);
+                col.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleLeft;
+            }
+            else if (cd.Accent)
+            {
+                col.DefaultCellStyle.ForeColor = StatusAmber;
+                col.DefaultCellStyle.Font = new Font("Consolas", 9f, FontStyle.Bold);
+            }
+            _grid.Columns.Add(col);
+        }
+
+        if (_selectedTeam != null && _playoffRecords.TryGetValue(_selectedTeam.TeamId, out var rec))
+        {
+            double div = Math.Max(1, rec.Games);
+            var tm = rec.TeamTotals;
+            var op = rec.OppTotals;
+
+            string FmtSigned(double v, string fmt) => (v > 0 ? "+" : "") + v.ToString(fmt);
+            string FmtPct(double v) => (v * 100.0).ToString("0.0") + "%";
+
+            void AddAvgRow(string label, string res, PlayoffTeamStatTotals s, PlayoffTeamStatTotals opp, Color? labelColor = null)
+            {
+                double diff = (s.Pts - opp.Pts) / div;
+                int idx = _grid.Rows.Add(
+                    label, res,
+                    (s.Pts / div).ToString("0.0"), (opp.Pts / div).ToString("0.0"), FmtSigned(diff, "0.0"),
+                    (s.Orb / div).ToString("0.0"), (s.Drb / div).ToString("0.0"), (s.Reb / div).ToString("0.0"),
+                    (s.Ast / div).ToString("0.0"), (s.Stl / div).ToString("0.0"), (s.Blk / div).ToString("0.0"), (s.Tov / div).ToString("0.0"),
+                    (s.Fgm / div).ToString("0.0"), (s.Fga / div).ToString("0.0"), FmtPct(s.FgPct),
+                    (s.Tpm / div).ToString("0.0"), (s.Tpa / div).ToString("0.0"), FmtPct(s.TpPct),
+                    (s.Ftm / div).ToString("0.0"), (s.Fta / div).ToString("0.0"), FmtPct(s.FtPct),
+                    (s.Pf / div).ToString("0.0"));
+                var row = _grid.Rows[idx];
+                if (labelColor.HasValue) row.Cells[0].Style.ForeColor = labelColor.Value;
+                row.Cells[4].Style.ForeColor = diff >= 0 ? StatusGreen : StatusRed;
+            }
+
+            void AddTotRow(string label, string res, PlayoffTeamStatTotals s, PlayoffTeamStatTotals opp, bool? won = null, Color? labelColor = null)
+            {
+                int diff = s.Pts - opp.Pts;
+                int idx = _grid.Rows.Add(
+                    label, res,
+                    s.Pts.ToString(), opp.Pts.ToString(), (diff > 0 ? "+" : "") + diff,
+                    s.Orb.ToString(), s.Drb.ToString(), s.Reb.ToString(),
+                    s.Ast.ToString(), s.Stl.ToString(), s.Blk.ToString(), s.Tov.ToString(),
+                    s.Fgm.ToString(), s.Fga.ToString(), FmtPct(s.FgPct),
+                    s.Tpm.ToString(), s.Tpa.ToString(), FmtPct(s.TpPct),
+                    s.Ftm.ToString(), s.Fta.ToString(), FmtPct(s.FtPct),
+                    s.Pf.ToString());
+                var row = _grid.Rows[idx];
+                if (labelColor.HasValue) row.Cells[0].Style.ForeColor = labelColor.Value;
+                if (won.HasValue)
+                {
+                    row.Cells[1].Style.ForeColor = won.Value ? StatusGreen : StatusRed;
+                    row.Cells[1].Style.Font = new Font("Consolas", 8.8f, FontStyle.Bold);
+                }
+                row.Cells[4].Style.ForeColor = diff >= 0 ? StatusGreen : StatusRed;
+            }
+
+            AddAvgRow("Team Avg / Game", rec.Display, tm, op, TextPrimary);
+            AddAvgRow("Opponent Avg / Game", $"{rec.Losses}-{rec.Wins}", op, tm, TextSecondary);
+
+            double ptDiff = (tm.Pts - op.Pts) / div;
+            int diffIdx = _grid.Rows.Add(
+                "Differential (+/-)", FmtSigned(ptDiff, "0.0"),
+                FmtSigned(ptDiff, "0.0"), FmtSigned(-ptDiff, "0.0"), FmtSigned(ptDiff, "0.0"),
+                FmtSigned((tm.Orb - op.Orb) / div, "0.0"), FmtSigned((tm.Drb - op.Drb) / div, "0.0"), FmtSigned((tm.Reb - op.Reb) / div, "0.0"),
+                FmtSigned((tm.Ast - op.Ast) / div, "0.0"), FmtSigned((tm.Stl - op.Stl) / div, "0.0"), FmtSigned((tm.Blk - op.Blk) / div, "0.0"), FmtSigned((tm.Tov - op.Tov) / div, "0.0"),
+                FmtSigned((tm.Fgm - op.Fgm) / div, "0.0"), FmtSigned((tm.Fga - op.Fga) / div, "0.0"), FmtSigned((tm.FgPct - op.FgPct) * 100.0, "0.0") + "%",
+                FmtSigned((tm.Tpm - op.Tpm) / div, "0.0"), FmtSigned((tm.Tpa - op.Tpa) / div, "0.0"), FmtSigned((tm.TpPct - op.TpPct) * 100.0, "0.0") + "%",
+                FmtSigned((tm.Ftm - op.Ftm) / div, "0.0"), FmtSigned((tm.Fta - op.Fta) / div, "0.0"), FmtSigned((tm.FtPct - op.FtPct) * 100.0, "0.0") + "%",
+                FmtSigned((tm.Pf - op.Pf) / div, "0.0"));
+            _grid.Rows[diffIdx].Cells[0].Style.ForeColor = StatusAmber;
+            _grid.Rows[diffIdx].Cells[1].Style.ForeColor = ptDiff >= 0 ? StatusGreen : StatusRed;
+            _grid.Rows[diffIdx].Cells[4].Style.ForeColor = ptDiff >= 0 ? StatusGreen : StatusRed;
+
+            AddTotRow("Team Totals", $"{rec.Games} GP", tm, op, labelColor: TextPrimary);
+            AddTotRow("Opponent Totals", $"{rec.Games} GP", op, tm, labelColor: TextSecondary);
+
+            foreach (var g in rec.GameLog)
+            {
+                string oppName = _teamNameById.TryGetValue(g.OpponentTeamId, out var nm) ? nm : $"Team {g.OpponentTeamId}";
+                string label = $"G{g.GameNumber} {(g.IsHome ? "vs" : "@")} {oppName}";
+                AddTotRow(label, g.ResultDisplay, g.Team, g.Opp, won: g.Won, labelColor: TextSecondary);
+            }
+        }
+
+        _grid.ResumeLayout();
+        _suppressEvents = false;
+    }
+
     private void PopulateGridRow(DataGridViewRow dgvRow, TeamRowState state)
     {
         for (int c = 0; c < _activeCols.Count; c++)
@@ -1053,6 +1279,7 @@ internal sealed class TeamRosterPanel : UserControl
 
     private void OnGridHeaderClick(object? sender, DataGridViewCellMouseEventArgs e)
     {
+        if (_isPlayoffs && _activeView == 1) return;
         if (e.ColumnIndex < 0 || e.ColumnIndex >= _activeCols.Count) return;
         string clickedKey = _activeCols[e.ColumnIndex].Key;
         if (_sortColKey == clickedKey) _sortDesc = !_sortDesc;
@@ -1068,7 +1295,7 @@ internal sealed class TeamRosterPanel : UserControl
 
     private void OnGridCellEndEdit(object? sender, DataGridViewCellEventArgs e)
     {
-        if (_suppressEvents || e.RowIndex < 0 || e.ColumnIndex < 0) return;
+        if (_suppressEvents || (_isPlayoffs && _activeView == 1) || e.RowIndex < 0 || e.ColumnIndex < 0) return;
         var dgvRow = _grid.Rows[e.RowIndex];
         if (dgvRow.Tag is not TeamRowState state) return;
         var spec = _activeCols[e.ColumnIndex];
@@ -1111,7 +1338,7 @@ internal sealed class TeamRosterPanel : UserControl
 
         using var dlg = new Form
         {
-            Text = "Export Team Roster",
+            Text = _isPlayoffs ? "Export Playoffs Roster" : "Export Team Roster",
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
             MinimizeBox = false,
@@ -1125,7 +1352,7 @@ internal sealed class TeamRosterPanel : UserControl
 
         var lblTeam = new Label
         {
-            Text = "Pilih Tim yang Akan Diekspor",
+            Text = _isPlayoffs ? "Pilih Tim Playoffs yang Akan Diekspor" : "Pilih Tim yang Akan Diekspor",
             ForeColor = TextSecondary,
             Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
             AutoSize = true,
@@ -1145,7 +1372,10 @@ internal sealed class TeamRosterPanel : UserControl
         int defaultIdx = 0;
         for (int i = 0; i < _teams.Count; i++)
         {
-            cmbTeam.Items.Add(_teams[i].DisplayLabel + $"  ({_teams[i].PlayerCount} pemain)");
+            string extra = _isPlayoffs && _playoffRecords.TryGetValue(_teams[i].TeamId, out var pr)
+                ? $"  (Playoffs {pr.Display} • {_teams[i].PlayerCount} pemain)"
+                : $"  ({_teams[i].PlayerCount} pemain)";
+            cmbTeam.Items.Add(_teams[i].DisplayLabel + extra);
             if (_selectedTeam != null && _teams[i].Index == _selectedTeam.Index) defaultIdx = i;
         }
         cmbTeam.SelectedIndex = defaultIdx;
@@ -1173,7 +1403,9 @@ internal sealed class TeamRosterPanel : UserControl
 
         var lblHint = new Label
         {
-            Text = "Urutan sheet: 1. Season Stats • 2. Vitals & OVR • 3. Attributes • 4. Tendencies • 5. Contract",
+            Text = _isPlayoffs
+                ? "Urutan sheet: 1. Playoff Stats • 2. Team Stats"
+                : "Urutan sheet: 1. Season Stats • 2. Vitals & OVR • 3. Attributes • 4. Tendencies • 5. Contract",
             UseMnemonic = false,
             ForeColor = TextMuted,
             Font = new Font("Segoe UI", 7.9f),
@@ -1183,9 +1415,18 @@ internal sealed class TeamRosterPanel : UserControl
         };
         segFmt.SelectedIndexChanged += (_, _) =>
         {
-            lblHint.Text = segFmt.SelectedIndex == 0
-                ? "Urutan sheet .xlsx: 1. Season Stats • 2. Vitals & OVR • 3. Attributes • 4. Tendencies • 5. Contract (header beku, filter & lebar otomatis)."
-                : "File .csv UTF-8 BOM berisi seluruh tabel rapi mulai dari Season Stats, Vitals & OVR, Attributes, Tendencies, hingga Contract.";
+            if (_isPlayoffs)
+            {
+                lblHint.Text = segFmt.SelectedIndex == 0
+                    ? "Urutan sheet .xlsx: 1. Playoff Stats • 2. Team Stats (header beku, filter & lebar otomatis)."
+                    : "File .csv UTF-8 BOM berisi tabel Playoff Stats dan Team Stats secara rapi.";
+            }
+            else
+            {
+                lblHint.Text = segFmt.SelectedIndex == 0
+                    ? "Urutan sheet .xlsx: 1. Season Stats • 2. Vitals & OVR • 3. Attributes • 4. Tendencies • 5. Contract (header beku, filter & lebar otomatis)."
+                    : "File .csv UTF-8 BOM berisi seluruh tabel rapi mulai dari Season Stats, Vitals & OVR, Attributes, Tendencies, hingga Contract.";
+            }
         };
 
         var btnCancel = new ModernButton
@@ -1237,7 +1478,12 @@ internal sealed class TeamRosterPanel : UserControl
             foreach (var s in teamSummaries)
             {
                 var d = _roster.LoadPlayerDetail(s);
-                if (d != null) exportDetails.Add(d);
+                if (d != null)
+                {
+                    if (_isPlayoffs && _playoffStatsByUid.TryGetValue(s.UniqueId, out var poStats))
+                        d.PlayoffStats = poStats;
+                    exportDetails.Add(d);
+                }
             }
         }
 
@@ -1250,25 +1496,27 @@ internal sealed class TeamRosterPanel : UserControl
 
         string ext = format == RosterExportFormat.Xlsx ? "xlsx" : "csv";
         string safeTeam = TeamRosterExporter.SanitizeFileName(chosenTeam.FullName);
+        string suffix = _isPlayoffs ? "Playoffs_Roster" : "Roster";
         using var sfd = new SaveFileDialog
         {
-            Title = $"Export {chosenTeam.FullName} Roster",
+            Title = _isPlayoffs ? $"Export {chosenTeam.FullName} Playoffs Roster" : $"Export {chosenTeam.FullName} Roster",
             Filter = format == RosterExportFormat.Xlsx
                 ? "Excel Workbook (*.xlsx)|*.xlsx"
                 : "CSV Spreadsheet (*.csv)|*.csv",
             DefaultExt = ext,
-            FileName = $"{safeTeam}_Roster_{DateTime.Now:yyyyMMdd}.{ext}"
+            FileName = $"{safeTeam}_{suffix}_{DateTime.Now:yyyyMMdd}.{ext}"
         };
 
         if (sfd.ShowDialog(FindForm()) != DialogResult.OK) return;
 
         try
         {
-            TeamRosterExporter.ExportTeam(chosenTeam, exportDetails, sfd.FileName, format);
+            PlayoffTeamRecord? poRec = _isPlayoffs && _playoffRecords.TryGetValue(chosenTeam.TeamId, out var pr) ? pr : null;
+            TeamRosterExporter.ExportTeam(chosenTeam, exportDetails, sfd.FileName, format, _isPlayoffs, poRec, _teamNameById);
             string fname = Path.GetFileName(sfd.FileName);
             _lblSaveState.Text = $"Export sukses: {fname}";
             _lblSaveState.ForeColor = StatusGreen;
-            _onStatusLog($"[TeamRoster] Export {chosenTeam.FullName} ({exportDetails.Count} pemain) -> {sfd.FileName}", StatusGreen);
+            _onStatusLog($"[{(_isPlayoffs ? "PlayoffsRoster" : "TeamRoster")}] Export {chosenTeam.FullName} ({exportDetails.Count} pemain) -> {sfd.FileName}", StatusGreen);
         }
         catch (Exception ex)
         {
@@ -1298,9 +1546,19 @@ internal sealed class TeamRosterPanel : UserControl
             else lastErr = msg;
         }
 
+        if (_isPlayoffs && saved > 0)
+            _roster.LoadPlayoffStats(out _playoffStatsByUid, out _playoffRecords);
+
         _suppressEvents = true;
-        foreach (DataGridViewRow dgvRow in _grid.Rows)
-            if (dgvRow.Tag is TeamRowState st) PopulateGridRow(dgvRow, st);
+        if (_isPlayoffs && _activeView == 1)
+        {
+            RebuildPlayoffTeamStatsGrid();
+        }
+        else
+        {
+            foreach (DataGridViewRow dgvRow in _grid.Rows)
+                if (dgvRow.Tag is TeamRowState st) PopulateGridRow(dgvRow, st);
+        }
         _suppressEvents = false;
 
         if (lastErr == null)

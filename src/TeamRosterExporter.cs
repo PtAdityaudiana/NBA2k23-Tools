@@ -36,9 +36,12 @@ internal static class TeamRosterExporter
         RosterTeamInfo team,
         IReadOnlyList<RosterPlayerDetail> players,
         string outputPath,
-        RosterExportFormat format)
+        RosterExportFormat format,
+        bool isPlayoffs = false,
+        PlayoffTeamRecord? playoffRecord = null,
+        IReadOnlyDictionary<int, string>? teamNames = null)
     {
-        var sheets = BuildSheets(team, players);
+        var sheets = BuildSheets(team, players, isPlayoffs, playoffRecord, teamNames);
         if (format == RosterExportFormat.Xlsx)
             WriteXlsx(outputPath, sheets);
         else
@@ -54,25 +57,38 @@ internal static class TeamRosterExporter
         return sb.ToString().Trim('_');
     }
 
-    private static List<ExportSheet> BuildSheets(RosterTeamInfo team, IReadOnlyList<RosterPlayerDetail> players)
+    private static List<ExportSheet> BuildSheets(
+        RosterTeamInfo team,
+        IReadOnlyList<RosterPlayerDetail> players,
+        bool isPlayoffs,
+        PlayoffTeamRecord? playoffRecord,
+        IReadOnlyDictionary<int, string>? teamNames)
     {
-        // Sort players consistently: Season Stats by PPG desc (then OVR desc), others by OVR desc
         var byOvr = players
             .OrderByDescending(p => p.Summary.Ovr)
             .ThenBy(p => p.Summary.LastName, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         var byPpg = players
-            .OrderByDescending(p => GetStatPg(p, RosterSchema.StatPTS))
+            .OrderByDescending(p => GetStatPg(p, RosterSchema.StatPTS, isPlayoffs))
             .ThenByDescending(p => p.Summary.Ovr)
             .ToList();
 
-        string seasonTag = byPpg.FirstOrDefault(p => p.Seasons.Count > 0)?.Seasons[0].HistoryLabel ?? "Current Season";
         string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+        if (isPlayoffs)
+        {
+            string poTag = playoffRecord != null ? $"Playoffs {playoffRecord.Display}" : "Playoffs";
+            return new List<ExportSheet>
+            {
+                BuildStatsSheet("Playoff Stats", byPpg, true, $"{team.FullName} — Playoff Stats ({poTag}) | Exported {stamp}"),
+                BuildPlayoffTeamStatsSheet(team, byPpg, playoffRecord, teamNames, $"{team.FullName} — Team Stats ({poTag}) | Exported {stamp}")
+            };
+        }
 
+        string statsTag = byPpg.FirstOrDefault(p => p.Seasons.Count > 0)?.Seasons[0].HistoryLabel ?? "Current Season";
         return new List<ExportSheet>
         {
-            BuildSeasonStatsSheet(team, byPpg, $"{team.FullName} — Season Stats ({seasonTag}) | Exported {stamp}"),
+            BuildStatsSheet("Season Stats", byPpg, false, $"{team.FullName} — Season Stats ({statsTag}) | Exported {stamp}"),
             BuildVitalsSheet(team, byOvr, $"{team.FullName} — Vitals & OVR ({byOvr.Count} Players) | Exported {stamp}"),
             BuildAttributesSheet(team, byOvr, $"{team.FullName} — Attributes (57) | Exported {stamp}"),
             BuildTendenciesSheet(team, byOvr, $"{team.FullName} — Tendencies (99) | Exported {stamp}"),
@@ -81,9 +97,115 @@ internal static class TeamRosterExporter
     }
 
     // =========================================================================
-    // SHEET 1: SEASON STATS
+    // PLAYOFFS SHEET 2: TEAM STATS (AVG, OPP AVG, DIFF, TOTALS, GAME LOG)
     // =========================================================================
-    private static ExportSheet BuildSeasonStatsSheet(RosterTeamInfo team, List<RosterPlayerDetail> players, string title)
+    private static ExportSheet BuildPlayoffTeamStatsSheet(
+        RosterTeamInfo team,
+        List<RosterPlayerDetail> players,
+        PlayoffTeamRecord? rec,
+        IReadOnlyDictionary<int, string>? teamNames,
+        string title)
+    {
+        string[] headers =
+        {
+            "Metric / Game", "W-L / Result", "PTS", "OPP", "+/-",
+            "OREB", "DREB", "REB", "AST", "STL", "BLK", "TOV",
+            "FGM", "FGA", "FG%", "3PM", "3PA", "3P%", "FTM", "FTA", "FT%", "PF"
+        };
+
+        var sheet = new ExportSheet { Name = "Team Stats", Title = title, Headers = headers };
+
+        PlayoffTeamStatTotals tm = rec?.TeamTotals ?? default;
+        PlayoffTeamStatTotals op = rec?.OppTotals ?? default;
+        int games = rec?.Games ?? 0;
+
+        // Fallback if only player PlayoffStats were provided without box-score totals
+        if (tm.Fga == 0 && tm.Pts == 0 && players.Count > 0)
+        {
+            int maxGp = 0;
+            foreach (var p in players)
+            {
+                var ps = p.PlayoffStats;
+                if (ps == null) continue;
+                maxGp = Math.Max(maxGp, ps.GetField(RosterSchema.StatGP));
+                var line = new PlayoffTeamStatTotals(
+                    ps.GetField(RosterSchema.StatPTS), ps.GetField(RosterSchema.StatORB), ps.GetField(RosterSchema.StatDRB),
+                    ps.GetField(RosterSchema.StatAST), ps.GetField(RosterSchema.StatSTL), ps.GetField(RosterSchema.StatBLK),
+                    ps.GetField(RosterSchema.StatTOV), ps.GetField(RosterSchema.StatFGM), ps.GetField(RosterSchema.StatFGA),
+                    ps.GetField(RosterSchema.Stat3PM), ps.GetField(RosterSchema.Stat3PA), ps.GetField(RosterSchema.StatFTM),
+                    ps.GetField(RosterSchema.StatFTA), ps.GetField(RosterSchema.StatPF));
+                tm = tm.Add(in line);
+            }
+            if (games == 0) games = maxGp;
+        }
+
+        double div = Math.Max(1, games);
+        string wl = rec != null ? rec.Display : $"{games}G";
+        bool hasOpp = op.Pts > 0 || op.Fga > 0;
+
+        ExportCell[] MakeAvgRow(string label, string res, PlayoffTeamStatTotals s, PlayoffTeamStatTotals opp) => new[]
+        {
+            Txt(label), Txt(res),
+            Dec(s.Pts / div, accent: true), Dec(opp.Pts / div), Dec((s.Pts - opp.Pts) / div, accent: true),
+            Dec(s.Orb / div), Dec(s.Drb / div), Dec(s.Reb / div, accent: true),
+            Dec(s.Ast / div), Dec(s.Stl / div), Dec(s.Blk / div), Dec(s.Tov / div),
+            Dec(s.Fgm / div), Dec(s.Fga / div), Pct(s.FgPct, accent: true),
+            Dec(s.Tpm / div), Dec(s.Tpa / div), Pct(s.TpPct, accent: true),
+            Dec(s.Ftm / div), Dec(s.Fta / div), Pct(s.FtPct, accent: true),
+            Dec(s.Pf / div)
+        };
+
+        ExportCell[] MakeTotRow(string label, string res, PlayoffTeamStatTotals s, PlayoffTeamStatTotals opp) => new[]
+        {
+            Txt(label), Txt(res),
+            Int(s.Pts, accent: true), Int(opp.Pts), Int(s.Pts - opp.Pts, accent: true),
+            Int(s.Orb), Int(s.Drb), Int(s.Reb, accent: true),
+            Int(s.Ast), Int(s.Stl), Int(s.Blk), Int(s.Tov),
+            Int(s.Fgm), Int(s.Fga), Pct(s.FgPct, accent: true),
+            Int(s.Tpm), Int(s.Tpa), Pct(s.TpPct, accent: true),
+            Int(s.Ftm), Int(s.Fta), Pct(s.FtPct, accent: true),
+            Int(s.Pf)
+        };
+
+        sheet.Rows.Add(MakeAvgRow("Team Avg / Game", wl, tm, op));
+        if (hasOpp)
+        {
+            sheet.Rows.Add(MakeAvgRow("Opponent Avg / Game", rec != null ? $"{rec.Losses}-{rec.Wins}" : "-", op, tm));
+            sheet.Rows.Add(new[]
+            {
+                Txt("Differential (+/-)"), Txt($"{(tm.Pts >= op.Pts ? "+" : "")}{(tm.Pts - op.Pts) / div:0.0}"),
+                Dec((tm.Pts - op.Pts) / div, accent: true), Dec((op.Pts - tm.Pts) / div), Dec((tm.Pts - op.Pts) / div, accent: true),
+                Dec((tm.Orb - op.Orb) / div), Dec((tm.Drb - op.Drb) / div), Dec((tm.Reb - op.Reb) / div, accent: true),
+                Dec((tm.Ast - op.Ast) / div), Dec((tm.Stl - op.Stl) / div), Dec((tm.Blk - op.Blk) / div), Dec((tm.Tov - op.Tov) / div),
+                Dec((tm.Fgm - op.Fgm) / div), Dec((tm.Fga - op.Fga) / div), Pct(tm.FgPct - op.FgPct, accent: true),
+                Dec((tm.Tpm - op.Tpm) / div), Dec((tm.Tpa - op.Tpa) / div), Pct(tm.TpPct - op.TpPct, accent: true),
+                Dec((tm.Ftm - op.Ftm) / div), Dec((tm.Fta - op.Fta) / div), Pct(tm.FtPct - op.FtPct, accent: true),
+                Dec((tm.Pf - op.Pf) / div)
+            });
+        }
+        sheet.Rows.Add(MakeTotRow("Team Totals", $"{games} GP", tm, op));
+        if (hasOpp)
+            sheet.Rows.Add(MakeTotRow("Opponent Totals", $"{games} GP", op, tm));
+
+        if (rec != null)
+        {
+            foreach (var g in rec.GameLog)
+            {
+                string oppName = teamNames != null && teamNames.TryGetValue(g.OpponentTeamId, out var nm)
+                    ? nm
+                    : $"Team {g.OpponentTeamId}";
+                string label = $"G{g.GameNumber} {(g.IsHome ? "vs" : "@")} {oppName}";
+                sheet.Rows.Add(MakeTotRow(label, g.ResultDisplay, g.Team, g.Opp));
+            }
+        }
+
+        return sheet;
+    }
+
+    // =========================================================================
+    // SHEET 1: SEASON STATS OR PLAYOFF STATS
+    // =========================================================================
+    private static ExportSheet BuildStatsSheet(string sheetName, List<RosterPlayerDetail> players, bool isPlayoffs, string title)
     {
         string[] headers =
         {
@@ -93,10 +215,10 @@ internal static class TeamRosterExporter
             "MPG", "PF", "+/-"
         };
 
-        var sheet = new ExportSheet { Name = "Season Stats", Title = title, Headers = headers };
+        var sheet = new ExportSheet { Name = sheetName, Title = title, Headers = headers };
         foreach (var p in players)
         {
-            var rec = p.Seasons.Count > 0 ? p.Seasons[0] : null;
+            var rec = isPlayoffs ? p.PlayoffStats : (p.Seasons.Count > 0 ? p.Seasons[0] : null);
             int gp = rec?.GetField(RosterSchema.StatGP) ?? 0;
             int gs = rec?.GetField(RosterSchema.StatGS) ?? 0;
             double div = gp > 0 ? gp : 1.0;
@@ -642,11 +764,12 @@ internal static class TeamRosterExporter
 
     private static string XmlEsc(string s) => SecurityElement.Escape(s) ?? string.Empty;
 
-    private static double GetStatPg(RosterPlayerDetail p, BitFieldDef def)
+    private static double GetStatPg(RosterPlayerDetail p, BitFieldDef def, bool isPlayoffs)
     {
-        if (p.Seasons.Count == 0) return 0;
-        int gp = p.Seasons[0].GetField(RosterSchema.StatGP);
-        return gp > 0 ? p.Seasons[0].GetField(def) / (double)gp : 0;
+        var rec = isPlayoffs ? p.PlayoffStats : (p.Seasons.Count > 0 ? p.Seasons[0] : null);
+        if (rec == null) return 0;
+        int gp = rec.GetField(RosterSchema.StatGP);
+        return gp > 0 ? rec.GetField(def) / (double)gp : 0;
     }
 
     private static ExportCell Txt(string s) => new(CellKind.Text, s, 0);

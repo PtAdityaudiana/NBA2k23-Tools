@@ -25,6 +25,7 @@ public static class RosterSchema
     public const int OffPortraitTeamId = 0x0B8; // u16
     public const int OffActionShotId   = 0x0C8; // u16 ActionShotId (chr_rXXXX_a1.iff)
     public const int OffPhotoId        = 0x0CA; // u16 PhotoId (chr_gXXXX.iff)
+    public const int OffPlayerUniqueId = 0x0CC; // u16 BoxScore/SeasonStats PlayerId (matches BOXSCORE_STATLINE.PlayerId)
     public const int OffSeasonIdxArray = 0x0D4; // s16[25]: slot 0 = Current Year, slot 1 = Current Year - 1, ...
     public const int SeasonSlotCount   = 25;
     public const int OffContractSal    = 0x180; // Wage..Wage6 (u32[6], bits 0..30 = USD, preserve bit 31!)

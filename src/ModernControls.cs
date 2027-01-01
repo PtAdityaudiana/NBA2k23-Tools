@@ -782,6 +782,14 @@ internal sealed class SidebarNavItem : Control
                 g.DrawLine(pen, r.X + 1.5f, r.Y + 11f, r.Right - 1.5f, r.Y + 11f);
                 g.DrawLine(pen, r.X + 6.5f, r.Y + 6.5f, r.X + 6.5f, r.Bottom - 2f);
                 break;
+            case "trophy":
+                g.DrawArc(pen, r.X + 3.2f, r.Y + 1.5f, r.Width - 6.4f, 9f, 0, 180);
+                g.DrawLine(pen, r.X + 3.2f, r.Y + 2f, r.X + 3.2f, r.Y + 6f);
+                g.DrawLine(pen, r.Right - 3.2f, r.Y + 2f, r.Right - 3.2f, r.Y + 6f);
+                g.DrawLine(pen, r.X + 3.2f, r.Y + 2f, r.Right - 3.2f, r.Y + 2f);
+                g.DrawLine(pen, cx, r.Y + 10.5f, cx, r.Bottom - 2.2f);
+                g.DrawLine(pen, cx - 3.5f, r.Bottom - 1.8f, cx + 3.5f, r.Bottom - 1.8f);
+                break;
             case "radar":
                 g.DrawEllipse(pen, r.X + 1.5f, r.Y + 1.5f, 10.5f, 10.5f);
                 g.DrawLine(pen, r.X + 10.5f, r.Y + 10.5f, r.Right - 1.5f, r.Bottom - 1.5f);

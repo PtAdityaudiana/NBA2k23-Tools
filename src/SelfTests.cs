@@ -296,7 +296,36 @@ public static class SelfTests
                    csvText.Contains("Season Stats") && csvText.Contains("Joel Embiid") && csvText.Contains("29.0"),
                    "CSV content validation failed");
 
-            Console.WriteLine("[PASS] TeamRosterExporter .xlsx (5 styled sheets, Season Stats #1) & .csv (UTF-8 BOM).");
+            // Also verify Playoffs export mode (2 sheets ONLY: Playoff Stats + Team Stats!)
+            detail.PlayoffStats = rec;
+            string tmpPoXlsx = Path.Combine(Path.GetTempPath(), $"nba2k23_po_test_{Guid.NewGuid():N}.xlsx");
+            try
+            {
+                var poRec = new PlayoffTeamRecord(0, 7, 4)
+                {
+                    TeamTotals = new PlayoffTeamStatTotals(1210, 110, 385, 275, 88, 55, 132, 440, 920, 130, 340, 200, 240, 210),
+                    OppTotals  = new PlayoffTeamStatTotals(1133, 99, 360, 250, 77, 44, 143, 415, 910, 118, 335, 185, 230, 225)
+                };
+                TeamRosterExporter.ExportTeam(team, new[] { detail }, tmpPoXlsx, RosterExportFormat.Xlsx,
+                    isPlayoffs: true, playoffRecord: poRec);
+                using var pzip = ZipFile.OpenRead(tmpPoXlsx);
+                using var psr = new StreamReader(pzip.GetEntry("xl/workbook.xml")!.Open());
+                string pwb = psr.ReadToEnd();
+                int iPo = pwb.IndexOf("name=\"Playoff Stats\"", StringComparison.Ordinal);
+                int iTm = pwb.IndexOf("name=\"Team Stats\"", StringComparison.Ordinal);
+                Assert(iPo > 0 && iTm > iPo &&
+                       !pwb.Contains("Vitals", StringComparison.Ordinal) &&
+                       !pwb.Contains("Attributes", StringComparison.Ordinal) &&
+                       pzip.GetEntry("xl/worksheets/sheet2.xml") != null &&
+                       pzip.GetEntry("xl/worksheets/sheet3.xml") == null,
+                       $"Playoff XLSX sheets mismatch: {pwb}");
+            }
+            finally
+            {
+                if (File.Exists(tmpPoXlsx)) File.Delete(tmpPoXlsx);
+            }
+
+            Console.WriteLine("[PASS] TeamRosterExporter Regular (5 sheets) + Playoffs (2 sheets: Playoff Stats & Team Stats) .xlsx & .csv.");
         }
         finally
         {

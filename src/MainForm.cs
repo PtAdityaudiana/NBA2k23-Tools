@@ -50,7 +50,7 @@ public sealed class MainForm : Form
     private Label _lblStatus = null!;
     private Label _lblPageTitle = null!;
     private Label _lblPageSubtitle = null!;
-    private readonly SidebarNavItem[] _navItems = new SidebarNavItem[4];
+    private readonly SidebarNavItem[] _navItems = new SidebarNavItem[5];
     private ModernButton _btnAttach = null!;
     private ModernButton _btnAdmin = null!;
     private ModernButton _btnMasterToggle = null!;
@@ -61,6 +61,8 @@ public sealed class MainForm : Form
     private RosterEditorPanel _rosterPanel = null!;
     private Panel _pageTeamRoster = null!;
     private TeamRosterPanel _teamRosterPanel = null!;
+    private Panel _pagePlayoffsRoster = null!;
+    private TeamRosterPanel _playoffsRosterPanel = null!;
     private Panel _pageInspector = null!;
 
     // Shot Control ribbon & cards
@@ -206,10 +208,11 @@ public sealed class MainForm : Form
 
         var navSpecs = new (string Title, string Icon)[]
         {
-            ("Shot Control",   "target"),
-            ("Roster Editor",  "roster"),
-            ("Team Roster",    "teams"),
-            ("Shot Inspector", "radar")
+            ("Shot Control",    "target"),
+            ("Roster Editor",   "roster"),
+            ("Team Roster",     "teams"),
+            ("Playoffs Roster", "trophy"),
+            ("Shot Inspector",  "radar")
         };
         for (int i = 0; i < navSpecs.Length; i++)
         {
@@ -388,8 +391,26 @@ public sealed class MainForm : Form
             {
                 SwitchPage(1);
                 _rosterPanel.SelectPlayerByIndex(playerIndex);
-            });
+            },
+            isPlayoffs: false);
         _pageTeamRoster.Controls.Add(_teamRosterPanel);
+
+        _pagePlayoffsRoster = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = BgWindow,
+            Padding = new Padding(18, 14, 18, 16),
+            Visible = false
+        };
+        _playoffsRosterPanel = new TeamRosterPanel(
+            (msg, col) => AppendSystemLog(msg, col),
+            playerIndex =>
+            {
+                SwitchPage(1);
+                _rosterPanel.SelectPlayerByIndex(playerIndex);
+            },
+            isPlayoffs: true);
+        _pagePlayoffsRoster.Controls.Add(_playoffsRosterPanel);
 
         _pageInspector = new Panel
         {
@@ -403,6 +424,7 @@ public sealed class MainForm : Form
         BuildInspectorPage(_pageInspector);
 
         contentHost.Controls.Add(_pageInspector);
+        contentHost.Controls.Add(_pagePlayoffsRoster);
         contentHost.Controls.Add(_pageTeamRoster);
         contentHost.Controls.Add(_pageRoster);
         contentHost.Controls.Add(_pageControl);
@@ -422,7 +444,8 @@ public sealed class MainForm : Form
         _pageControl.Visible = index == 0;
         _pageRoster.Visible = index == 1;
         _pageTeamRoster.Visible = index == 2;
-        _pageInspector.Visible = index == 3;
+        _pagePlayoffsRoster.Visible = index == 3;
+        _pageInspector.Visible = index == 4;
 
         if (index == 0)
         {
@@ -440,9 +463,16 @@ public sealed class MainForm : Form
         else if (index == 2)
         {
             _lblPageTitle.Text = "Team Roster";
-            _lblPageSubtitle.Text = "Edit 1 roster tim sekaligus dalam format tabel (Stats, Vitals, Attributes, Tendencies, Contract)";
+            _lblPageSubtitle.Text = "Edit 1 roster tim Regular Season sekaligus dalam format tabel & ekspor .xlsx / .csv";
             _pageTeamRoster.BringToFront();
             _teamRosterPanel.EnsureInitialLoad();
+        }
+        else if (index == 3)
+        {
+            _lblPageTitle.Text = "Playoffs Roster";
+            _lblPageSubtitle.Text = "Roster & statistik Playoffs per tim (16 tim Playoffs aktif) dengan edit langsung & ekspor .xlsx / .csv";
+            _pagePlayoffsRoster.BringToFront();
+            _playoffsRosterPanel.EnsureInitialLoad();
         }
         else
         {
