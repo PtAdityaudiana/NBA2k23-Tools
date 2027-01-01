@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -31,6 +32,7 @@ public static class SelfTests
             TestShotInspector();
             TestPlayerNameDecoding();
             TestRosterSchemaBitfields();
+            TestTeamRosterExport();
             TestLiveX64HooksAndBugScenarios();
             Console.WriteLine("ALL SELF-TESTS PASSED.");
             return 0;
@@ -222,6 +224,85 @@ public static class SelfTests
         Assert(rec.GetField(RosterSchema.StatGP) == 64 && rec.GetField(RosterSchema.StatPTS) == 1630, "Neighbor GP/PTS corrupted");
 
         Console.WriteLine("[PASS] RosterSchema bitfields (36+ Vitals, 18 Contract, 14x2 Highs, 57 Attrs, 99 Tends, 64 Badges, History & Awards).");
+    }
+
+    private static void TestTeamRosterExport()
+    {
+        var team = new RosterTeamInfo(0, 0, "Philadelphia", "76ers", 0x1000, 1);
+        byte[] raw = new byte[RosterSchema.PlayerStride];
+        RosterSchema.WriteUtf16(raw.AsSpan(RosterSchema.OffFirstName, 40), "Joel");
+        RosterSchema.WriteUtf16(raw.AsSpan(RosterSchema.OffLastName, 40), "Embiid");
+        raw[RosterSchema.OffOverall] = 96;
+        RosterSchema.WriteBitField(raw, RosterSchema.FldPos1, 4); // C
+        RosterSchema.WriteBitField(raw, RosterSchema.FldPos2, 5); // None
+        RosterSchema.WriteBitField(raw, RosterSchema.FldBirthYear, 1994);
+        RosterSchema.WriteBitField(raw, RosterSchema.FldRosterYear, 2023);
+        RosterSchema.WriteContractWage(raw, 0, 33_616_770);
+        for (int i = 0; i < RosterSchema.Attributes.Length; i++)
+            raw[RosterSchema.OffAttributes + i] = RosterSchema.EncodeAttribute(80);
+
+        var rec = new SeasonStatRecord { SlotIndex = 0, TableIndex = 100, Address = 0x2000, Year = 2023 };
+        rec.SetField(RosterSchema.StatGP, 30);
+        rec.SetField(RosterSchema.StatGS, 30);
+        rec.SetField(RosterSchema.StatFGM, 300);
+        rec.SetField(RosterSchema.StatFGA, 550);
+        rec.SetField(RosterSchema.Stat3PM, 30);
+        rec.SetField(RosterSchema.Stat3PA, 90);
+        rec.SetField(RosterSchema.StatFTM, 240);
+        rec.SetField(RosterSchema.StatFTA, 280);
+        rec.SetField(RosterSchema.StatPTS, 870); // 2*300 + 30 + 240 = 870 -> 29.0 PPG
+        rec.SetField(RosterSchema.StatORB, 75);
+        rec.SetField(RosterSchema.StatDRB, 255);
+
+        var detail = new RosterPlayerDetail
+        {
+            Summary = new RosterPlayerSummary { Index = 0, FirstName = "Joel", LastName = "Embiid", Ovr = 96, Pos1 = 4, Pos2 = 5, TeamIndex = 0, TeamName = "Philadelphia 76ers", Group = RosterPlayerGroup.Team },
+            RawBytes = raw,
+            HeightCm = 213.4,
+            WingspanCm = 228.0,
+            Seasons = new List<SeasonStatRecord> { rec }
+        };
+
+        string tmpXlsx = Path.Combine(Path.GetTempPath(), $"nba2k23_test_{Guid.NewGuid():N}.xlsx");
+        string tmpCsv  = Path.Combine(Path.GetTempPath(), $"nba2k23_test_{Guid.NewGuid():N}.csv");
+        try
+        {
+            TeamRosterExporter.ExportTeam(team, new[] { detail }, tmpXlsx, RosterExportFormat.Xlsx);
+            TeamRosterExporter.ExportTeam(team, new[] { detail }, tmpCsv, RosterExportFormat.Csv);
+
+            // Verify XLSX archive & sheet order (Season Stats MUST be Sheet 1!)
+            using (var zip = ZipFile.OpenRead(tmpXlsx))
+            {
+                var wbEntry = zip.GetEntry("xl/workbook.xml");
+                Assert(wbEntry != null, "Missing xl/workbook.xml");
+                using var sr = new StreamReader(wbEntry!.Open());
+                string wbXml = sr.ReadToEnd();
+                int idxStats = wbXml.IndexOf("name=\"Season Stats\"", StringComparison.Ordinal);
+                int idxVit   = wbXml.IndexOf("name=\"Vitals &amp; OVR\"", StringComparison.Ordinal);
+                int idxAttr  = wbXml.IndexOf("name=\"Attributes\"", StringComparison.Ordinal);
+                int idxTend  = wbXml.IndexOf("name=\"Tendencies\"", StringComparison.Ordinal);
+                int idxCont  = wbXml.IndexOf("name=\"Contract\"", StringComparison.Ordinal);
+                Assert(idxStats > 0 && idxStats < idxVit && idxVit < idxAttr && idxAttr < idxTend && idxTend < idxCont,
+                    $"Unexpected XLSX sheet order: {wbXml}");
+                Assert(zip.GetEntry("xl/worksheets/sheet1.xml") != null && zip.GetEntry("xl/worksheets/sheet5.xml") != null,
+                    "Missing worksheet entries");
+            }
+
+            // Verify CSV UTF-8 BOM + Season Stats first + Embiid row
+            byte[] csvBytes = File.ReadAllBytes(tmpCsv);
+            Assert(csvBytes.Length > 200 && csvBytes[0] == 0xEF && csvBytes[1] == 0xBB && csvBytes[2] == 0xBF, "CSV missing UTF-8 BOM");
+            string csvText = Encoding.UTF8.GetString(csvBytes, 3, csvBytes.Length - 3);
+            Assert(csvText.StartsWith("=== Philadelphia 76ers", StringComparison.Ordinal) &&
+                   csvText.Contains("Season Stats") && csvText.Contains("Joel Embiid") && csvText.Contains("29.0"),
+                   "CSV content validation failed");
+
+            Console.WriteLine("[PASS] TeamRosterExporter .xlsx (5 styled sheets, Season Stats #1) & .csv (UTF-8 BOM).");
+        }
+        finally
+        {
+            if (File.Exists(tmpXlsx)) File.Delete(tmpXlsx);
+            if (File.Exists(tmpCsv))  File.Delete(tmpCsv);
+        }
     }
 
     private static void TestLiveX64HooksAndBugScenarios()

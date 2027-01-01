@@ -79,6 +79,7 @@ internal sealed class TeamRosterPanel : UserControl
     private Label _lblTeamMeta = null!;
     private Label _lblSaveState = null!;
     private ModernButton _btnOpenFull = null!;
+    private ModernButton _btnExport = null!;
     private ModernButton _btnReload = null!;
     private ModernButton _btnSaveTeam = null!;
     private SegmentedControl _viewTabs = null!;
@@ -270,45 +271,59 @@ internal sealed class TeamRosterPanel : UserControl
         _btnSaveTeam = new ModernButton
         {
             Text = "Save Team",
-            Size = new Size(106, 32),
+            Size = new Size(96, 32),
             CornerRadius = 8,
             FillColor = AccentBtn,
             HoverColor = AccentBtnHov,
             ForeColor = Color.White,
-            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+            Font = new Font("Segoe UI", 8.4f, FontStyle.Bold),
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(header.Width - 106, 4)
+            Location = new Point(header.Width - 96, 4)
         };
         _btnSaveTeam.Click += (_, _) => SaveDirtyTeamRows();
 
         _btnReload = new ModernButton
         {
             Text = "Reload",
-            Size = new Size(70, 32),
+            Size = new Size(64, 32),
             CornerRadius = 8,
             FillColor = BgControl,
             BorderColor = BorderSubtle,
             ForeColor = TextSecondary,
-            Font = new Font("Segoe UI", 8.3f, FontStyle.Bold),
+            Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(header.Width - 182, 4)
+            Location = new Point(header.Width - 166, 4)
         };
         _btnReload.Click += (_, _) =>
         {
             if (_selectedTeam != null) LoadSelectedTeam(_selectedTeam);
         };
 
+        _btnExport = new ModernButton
+        {
+            Text = "Export",
+            Size = new Size(72, 32),
+            CornerRadius = 8,
+            FillColor = Color.FromArgb(29, 78, 216),
+            HoverColor = Color.FromArgb(37, 99, 235),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", 8.3f, FontStyle.Bold),
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            Location = new Point(header.Width - 244, 4)
+        };
+        _btnExport.Click += (_, _) => ShowExportDialog();
+
         _btnOpenFull = new ModernButton
         {
             Text = "Full Editor",
-            Size = new Size(86, 32),
+            Size = new Size(82, 32),
             CornerRadius = 8,
             FillColor = BgControl,
             BorderColor = BorderSubtle,
             ForeColor = TextPrimary,
-            Font = new Font("Segoe UI", 8.3f, FontStyle.Bold),
+            Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(header.Width - 274, 4)
+            Location = new Point(header.Width - 332, 4)
         };
         _btnOpenFull.Click += (_, _) => OpenSelectedRowInFullEditor();
 
@@ -318,14 +333,14 @@ internal sealed class TeamRosterPanel : UserControl
             Font = new Font("Segoe UI", 8f),
             ForeColor = StatusGreen,
             TextAlign = ContentAlignment.MiddleRight,
-            Size = new Size(280, 18),
+            Size = new Size(332, 18),
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(header.Width - 280, 39)
+            Location = new Point(header.Width - 332, 39)
         };
 
         header.Controls.AddRange(new Control[]
         {
-            _lblTeamTitle, _lblTeamMeta, _btnOpenFull, _btnReload, _btnSaveTeam, _lblSaveState
+            _lblTeamTitle, _lblTeamMeta, _btnOpenFull, _btnExport, _btnReload, _btnSaveTeam, _lblSaveState
         });
 
         // View tabs
@@ -570,7 +585,7 @@ internal sealed class TeamRosterPanel : UserControl
 
         double avgOvr = rows.Count > 0 ? rows.Average(r => r.Detail.Summary.Ovr) : 0;
         _lblTeamTitle.Text = team.FullName;
-        _lblTeamMeta.Text = $"{rows.Count} Pemain  •  Avg OVR {avgOvr:F1}  •  Klik sel edit, 2x klik nama = Full Editor";
+        _lblTeamMeta.Text = $"{rows.Count} Pemain  •  Avg OVR {avgOvr:F1}  •  2x klik nama = Full Editor";
         UpdateDirtyLabel();
 
         RebuildSubFilterBar();
@@ -1081,6 +1096,186 @@ internal sealed class TeamRosterPanel : UserControl
         if (rIdx < 0 || rIdx >= _grid.Rows.Count) return;
         if (_grid.Rows[rIdx].Tag is TeamRowState state)
             _onOpenFullPlayer(state.Detail.Summary.Index);
+    }
+
+    private void ShowExportDialog()
+    {
+        if (_teams.Count == 0)
+        {
+            _lblSaveState.Text = "Muat roster tim terlebih dahulu (klik Refresh).";
+            _lblSaveState.ForeColor = StatusAmber;
+            return;
+        }
+
+        _grid.EndEdit();
+
+        using var dlg = new Form
+        {
+            Text = "Export Team Roster",
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            StartPosition = FormStartPosition.CenterParent,
+            ClientSize = new Size(430, 246),
+            BackColor = BgSurface,
+            ForeColor = TextPrimary,
+            Font = new Font("Segoe UI", 9f)
+        };
+        dlg.HandleCreated += (_, _) => GdiHelpers.EnableDarkTitleBar(dlg.Handle);
+
+        var lblTeam = new Label
+        {
+            Text = "Pilih Tim yang Akan Diekspor",
+            ForeColor = TextSecondary,
+            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+            AutoSize = true,
+            Location = new Point(20, 18)
+        };
+        var cmbTeam = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Location = new Point(20, 40),
+            Size = new Size(390, 28),
+            BackColor = BgInset,
+            ForeColor = TextPrimary,
+            FlatStyle = FlatStyle.Flat,
+            Font = new Font("Segoe UI", 9.2f),
+            MaxDropDownItems = 16
+        };
+        int defaultIdx = 0;
+        for (int i = 0; i < _teams.Count; i++)
+        {
+            cmbTeam.Items.Add(_teams[i].DisplayLabel + $"  ({_teams[i].PlayerCount} pemain)");
+            if (_selectedTeam != null && _teams[i].Index == _selectedTeam.Index) defaultIdx = i;
+        }
+        cmbTeam.SelectedIndex = defaultIdx;
+
+        var lblFmt = new Label
+        {
+            Text = "Format Output",
+            ForeColor = TextSecondary,
+            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+            AutoSize = true,
+            Location = new Point(20, 82)
+        };
+        var segFmt = new SegmentedControl
+        {
+            Location = new Point(20, 104),
+            Size = new Size(390, 34),
+            Items = new[] { "Excel Workbook (.xlsx)", "CSV Spreadsheet (.csv)" },
+            TrackColor = BgInset,
+            ActiveFill = Color.FromArgb(29, 78, 216),
+            ActiveText = Color.White,
+            InactiveText = TextMuted,
+            BorderColor = BorderSubtle,
+            Font = new Font("Segoe UI", 8.8f, FontStyle.Bold)
+        };
+
+        var lblHint = new Label
+        {
+            Text = "Urutan sheet: 1. Season Stats • 2. Vitals & OVR • 3. Attributes • 4. Tendencies • 5. Contract",
+            UseMnemonic = false,
+            ForeColor = TextMuted,
+            Font = new Font("Segoe UI", 7.9f),
+            AutoSize = false,
+            Location = new Point(20, 146),
+            Size = new Size(390, 34)
+        };
+        segFmt.SelectedIndexChanged += (_, _) =>
+        {
+            lblHint.Text = segFmt.SelectedIndex == 0
+                ? "Urutan sheet .xlsx: 1. Season Stats • 2. Vitals & OVR • 3. Attributes • 4. Tendencies • 5. Contract (header beku, filter & lebar otomatis)."
+                : "File .csv UTF-8 BOM berisi seluruh tabel rapi mulai dari Season Stats, Vitals & OVR, Attributes, Tendencies, hingga Contract.";
+        };
+
+        var btnCancel = new ModernButton
+        {
+            Text = "Batal",
+            Size = new Size(88, 34),
+            Location = new Point(220, 194),
+            CornerRadius = 8,
+            FillColor = BgControl,
+            BorderColor = BorderSubtle,
+            ForeColor = TextSecondary,
+            Font = new Font("Segoe UI", 8.6f, FontStyle.Bold)
+        };
+        btnCancel.Click += (_, _) => { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
+
+        var btnGo = new ModernButton
+        {
+            Text = "Export...",
+            Size = new Size(96, 34),
+            Location = new Point(314, 194),
+            CornerRadius = 8,
+            FillColor = AccentBtn,
+            HoverColor = AccentBtnHov,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", 8.6f, FontStyle.Bold)
+        };
+        btnGo.Click += (_, _) => { dlg.DialogResult = DialogResult.OK; dlg.Close(); };
+
+        dlg.Controls.AddRange(new Control[] { lblTeam, cmbTeam, lblFmt, segFmt, lblHint, btnCancel, btnGo });
+        dlg.AcceptButton = null;
+
+        if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        var chosenTeam = _teams[Math.Clamp(cmbTeam.SelectedIndex, 0, _teams.Count - 1)];
+        var format = segFmt.SelectedIndex == 0 ? RosterExportFormat.Xlsx : RosterExportFormat.Csv;
+
+        // Use in-memory rows (including any edits) if exporting the currently loaded team; otherwise load fresh from NBA2K23
+        List<RosterPlayerDetail> exportDetails;
+        if (_selectedTeam != null && chosenTeam.Index == _selectedTeam.Index && _teamRows.Count > 0)
+        {
+            exportDetails = _teamRows.Select(r => r.Detail).ToList();
+        }
+        else
+        {
+            exportDetails = new List<RosterPlayerDetail>();
+            var teamSummaries = _allPlayers
+                .Where(p => p.Group == RosterPlayerGroup.Team && p.TeamIndex == chosenTeam.Index)
+                .ToList();
+            foreach (var s in teamSummaries)
+            {
+                var d = _roster.LoadPlayerDetail(s);
+                if (d != null) exportDetails.Add(d);
+            }
+        }
+
+        if (exportDetails.Count == 0)
+        {
+            _lblSaveState.Text = $"Tidak ada pemain ditemukan di {chosenTeam.FullName}.";
+            _lblSaveState.ForeColor = StatusAmber;
+            return;
+        }
+
+        string ext = format == RosterExportFormat.Xlsx ? "xlsx" : "csv";
+        string safeTeam = TeamRosterExporter.SanitizeFileName(chosenTeam.FullName);
+        using var sfd = new SaveFileDialog
+        {
+            Title = $"Export {chosenTeam.FullName} Roster",
+            Filter = format == RosterExportFormat.Xlsx
+                ? "Excel Workbook (*.xlsx)|*.xlsx"
+                : "CSV Spreadsheet (*.csv)|*.csv",
+            DefaultExt = ext,
+            FileName = $"{safeTeam}_Roster_{DateTime.Now:yyyyMMdd}.{ext}"
+        };
+
+        if (sfd.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        try
+        {
+            TeamRosterExporter.ExportTeam(chosenTeam, exportDetails, sfd.FileName, format);
+            string fname = Path.GetFileName(sfd.FileName);
+            _lblSaveState.Text = $"Export sukses: {fname}";
+            _lblSaveState.ForeColor = StatusGreen;
+            _onStatusLog($"[TeamRoster] Export {chosenTeam.FullName} ({exportDetails.Count} pemain) -> {sfd.FileName}", StatusGreen);
+        }
+        catch (Exception ex)
+        {
+            _lblSaveState.Text = $"Gagal export: {ex.Message}";
+            _lblSaveState.ForeColor = StatusRed;
+            _onStatusLog($"[TeamRoster] Gagal export: {ex.Message}", StatusRed);
+        }
     }
 
     private void SaveDirtyTeamRows()
