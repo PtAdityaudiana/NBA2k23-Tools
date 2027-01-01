@@ -238,6 +238,29 @@ internal sealed class RosterEditorPanel : UserControl
             RefreshRosterData(silentIfNotRunning: true);
     }
 
+    public void SelectPlayerByIndex(int playerIndex)
+    {
+        EnsureInitialLoad();
+        var target = _allPlayers.FirstOrDefault(p => p.Index == playerIndex);
+        if (target == null)
+        {
+            RefreshRosterData(silentIfNotRunning: true);
+            target = _allPlayers.FirstOrDefault(p => p.Index == playerIndex);
+            if (target == null) return;
+        }
+
+        // Reset filters so the player is visible and selected in the list
+        _suppressEvents = true;
+        _txtSearch.Text = string.Empty;
+        if (_cmbFilter.Items.Count > 0) _cmbFilter.SelectedIndex = 0;
+        _suppressEvents = false;
+        ApplyFilterAndSort();
+
+        int row = _filteredPlayers.FindIndex(p => p.Index == playerIndex);
+        if (row >= 0) _lstPlayers.SelectedIndex = row;
+        else LoadPlayerToEditor(target);
+    }
+
     private void SchedulePortraitRepaint() => _portraitRepaintPending = true;
 
     protected override void Dispose(bool disposing)

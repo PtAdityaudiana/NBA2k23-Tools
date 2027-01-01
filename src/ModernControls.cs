@@ -776,6 +776,12 @@ internal sealed class SidebarNavItem : Control
                 g.DrawEllipse(pen, cx - 3.2f, r.Y + 1.5f, 6.4f, 6.4f);
                 g.DrawArc(pen, r.X + 1.5f, r.Y + 9.2f, r.Width - 3f, 8.5f, 190, 160);
                 break;
+            case "teams":
+                g.DrawRectangle(pen, r.X + 1.5f, r.Y + 2f, r.Width - 3f, r.Height - 4f);
+                g.DrawLine(pen, r.X + 1.5f, r.Y + 6.5f, r.Right - 1.5f, r.Y + 6.5f);
+                g.DrawLine(pen, r.X + 1.5f, r.Y + 11f, r.Right - 1.5f, r.Y + 11f);
+                g.DrawLine(pen, r.X + 6.5f, r.Y + 6.5f, r.X + 6.5f, r.Bottom - 2f);
+                break;
             case "radar":
                 g.DrawEllipse(pen, r.X + 1.5f, r.Y + 1.5f, 10.5f, 10.5f);
                 g.DrawLine(pen, r.X + 10.5f, r.Y + 10.5f, r.Right - 1.5f, r.Bottom - 1.5f);

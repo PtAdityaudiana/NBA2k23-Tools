@@ -1,7 +1,7 @@
 {
-  "LayupPercent": 45,
-  "MidRangePercent": 35,
-  "ThreePointPercent": 30,
+  "LayupPercent": 25,
+  "MidRangePercent": 25,
+  "ThreePointPercent": 20,
   "LayupEnabled": true,
   "MidRangeEnabled": true,
   "ThreePointEnabled": true,

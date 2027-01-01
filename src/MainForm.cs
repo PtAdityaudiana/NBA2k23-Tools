@@ -50,7 +50,7 @@ public sealed class MainForm : Form
     private Label _lblStatus = null!;
     private Label _lblPageTitle = null!;
     private Label _lblPageSubtitle = null!;
-    private readonly SidebarNavItem[] _navItems = new SidebarNavItem[3];
+    private readonly SidebarNavItem[] _navItems = new SidebarNavItem[4];
     private ModernButton _btnAttach = null!;
     private ModernButton _btnAdmin = null!;
     private ModernButton _btnMasterToggle = null!;
@@ -59,6 +59,8 @@ public sealed class MainForm : Form
     private Panel _pageControl = null!;
     private Panel _pageRoster = null!;
     private RosterEditorPanel _rosterPanel = null!;
+    private Panel _pageTeamRoster = null!;
+    private TeamRosterPanel _teamRosterPanel = null!;
     private Panel _pageInspector = null!;
 
     // Shot Control ribbon & cards
@@ -206,9 +208,10 @@ public sealed class MainForm : Form
         {
             ("Shot Control",   "target"),
             ("Roster Editor",  "roster"),
+            ("Team Roster",    "teams"),
             ("Shot Inspector", "radar")
         };
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < navSpecs.Length; i++)
         {
             int idx = i;
             var item = new SidebarNavItem
@@ -372,6 +375,22 @@ public sealed class MainForm : Form
         _rosterPanel = new RosterEditorPanel((msg, col) => AppendSystemLog(msg, col));
         _pageRoster.Controls.Add(_rosterPanel);
 
+        _pageTeamRoster = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = BgWindow,
+            Padding = new Padding(18, 14, 18, 16),
+            Visible = false
+        };
+        _teamRosterPanel = new TeamRosterPanel(
+            (msg, col) => AppendSystemLog(msg, col),
+            playerIndex =>
+            {
+                SwitchPage(1);
+                _rosterPanel.SelectPlayerByIndex(playerIndex);
+            });
+        _pageTeamRoster.Controls.Add(_teamRosterPanel);
+
         _pageInspector = new Panel
         {
             Dock = DockStyle.Fill,
@@ -384,6 +403,7 @@ public sealed class MainForm : Form
         BuildInspectorPage(_pageInspector);
 
         contentHost.Controls.Add(_pageInspector);
+        contentHost.Controls.Add(_pageTeamRoster);
         contentHost.Controls.Add(_pageRoster);
         contentHost.Controls.Add(_pageControl);
 
@@ -401,7 +421,8 @@ public sealed class MainForm : Form
 
         _pageControl.Visible = index == 0;
         _pageRoster.Visible = index == 1;
-        _pageInspector.Visible = index == 2;
+        _pageTeamRoster.Visible = index == 2;
+        _pageInspector.Visible = index == 3;
 
         if (index == 0)
         {
@@ -415,6 +436,13 @@ public sealed class MainForm : Form
             _lblPageSubtitle.Text = "Edit live Vitals, Attributes, Tendencies, Contract, Badges & Stats MyLeague";
             _pageRoster.BringToFront();
             _rosterPanel.EnsureInitialLoad();
+        }
+        else if (index == 2)
+        {
+            _lblPageTitle.Text = "Team Roster";
+            _lblPageSubtitle.Text = "Edit 1 roster tim sekaligus dalam format tabel (Stats, Vitals, Attributes, Tendencies, Contract)";
+            _pageTeamRoster.BringToFront();
+            _teamRosterPanel.EnsureInitialLoad();
         }
         else
         {
