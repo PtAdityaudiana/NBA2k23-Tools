@@ -364,13 +364,16 @@ public sealed class RosterEngine : IDisposable
             (0x06C, 0x00C), // BirthYear/Month/Day, Jersey, PeakStart/End, SeasonHighDefReb
             (0x0B0, 0x004), // CollegeId (From), DraftedTeamId
             (0x0D0, 0x004), // Pos1/2/3, DominantHand, DominantDunkHand
+            (0x108, 0x008), // IsoSpin, HotZoneThreeCenter
             (0x138, 0x004), // TwoWayNBADaysLeft
             (0x144, 0x004), // PlayType1..4, PlayInitiator
-            (0x154, 0x01C), // NameOrder, DraftYear, CareerHighs, SeasonHighs, CreatedNickname
+            (0x154, 0x020), // NameOrder, DraftYear, Highs, ShotJumper/Release/Contested, HotZones, IsoStepback, PostHook/1Step/SpinShot
+            (0x17C, 0x004), // PostFade, ShotSpin
             (0x180, 0x068), // Wage1..6, QualifiesForWorldSquad, NickName, JerseyNickName
-            (0x208, 0x010), // Loyalty, PlayForWinner, FinancialSecurity, ContractThought (ResignStatus)
-            (0x2D8, 0x018), // ForceNonStarter, DraftedPick
-            (0x310, 0x070), // DraftRound, ContractOption, ExtNoTrade, Career/SeasonHigh Reb/Ast/Min, FreeAgencyType, RosterYear, YearsLeft, ContractLength, ExtLength/Option, NoTrade, NameShowcase, YearsPro, BirdYears, EuroStash
+            (0x208, 0x014), // Loyalty, PlayForWinner, FinancialSec, LayupPackage, ResignStatus, HotZoneThreeRightCenter
+            (0x2CC, 0x008), // DunkPackage5..12
+            (0x2D8, 0x018), // ForceNonStarter, FreeThrow, IsoHesitation, TripleThreat, DunkPackage13..15, DraftedPick
+            (0x310, 0x070), // DraftRound, Contract/Ext, Highs, HotZones, DunkPackage1..4, Sigs (Dribble/Motion/Pass/Sizeup/Pullup/Blend/Timing)
             (RosterSchema.OffOverall, RosterSchema.PlayerStride - RosterSchema.OffOverall), // OVR, 57 Attrs, 99 Tends, Badges
         };
 

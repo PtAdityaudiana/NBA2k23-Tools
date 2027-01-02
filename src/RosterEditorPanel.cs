@@ -54,8 +54,14 @@ internal sealed class RosterEditorPanel : UserControl
     private Label _lblSaveState = null!;
     private ModernButton _btnApply = null!;
     private ModernButton _btnReloadPlayer = null!;
+    private ModernButton _btnImportProfile = null!;
+    private ModernButton _btnExportProfile = null!;
     private SegmentedControl _subTabs = null!;
-    private readonly Panel[] _subPages = new Panel[6];
+    private readonly Panel[] _subPages = new Panel[7];
+
+    // === TAB 6: HOT ZONES (14) & SIGNATURE MOVES (42) ===
+    private readonly ComboBox[] _hzCombos = new ComboBox[RosterSchema.HotZones.Length];
+    private readonly Control[] _sigControls = new Control[RosterSchema.Signatures.Length];
 
     // === TAB 0: VITALS (all 36 requested fields + OVR/Height/Wingspan/Weight) ===
     private TextBox _vFirst = null!;
@@ -551,61 +557,100 @@ internal sealed class RosterEditorPanel : UserControl
         _lblHeaderName = new Label
         {
             Text = "Player Name",
-            Font = new Font("Segoe UI", 13f, FontStyle.Bold),
+            Font = new Font("Segoe UI", 12.5f, FontStyle.Bold),
             ForeColor = TextPrimary,
-            AutoSize = true,
+            AutoSize = false,
+            AutoEllipsis = true,
+            UseMnemonic = false,
+            Size = new Size(header.Width - 446, 26),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             Location = new Point(108, 3)
         };
 
         _lblHeaderMeta = new Label
         {
             Text = "#0 • PG • Team",
-            Font = new Font("Segoe UI", 8.6f),
+            Font = new Font("Segoe UI", 8.3f),
             ForeColor = TextMuted,
-            AutoSize = true,
-            Location = new Point(108, 29)
+            AutoSize = false,
+            AutoEllipsis = true,
+            UseMnemonic = false,
+            Size = new Size(header.Width - 446, 20),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+            Location = new Point(108, 30)
         };
 
         _btnApply = new ModernButton
         {
             Text = "Apply Changes",
-            Size = new Size(122, 34),
+            Size = new Size(112, 34),
             CornerRadius = 8,
             FillColor = AccentBtn,
             HoverColor = AccentBtnHov,
             ForeColor = Color.White,
+            Font = new Font("Segoe UI", 8.3f, FontStyle.Bold),
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(header.Width - 122, 6)
+            Location = new Point(header.Width - 112, 6)
         };
         _btnApply.Click += (_, _) => SaveCurrentPlayer();
 
         _btnReloadPlayer = new ModernButton
         {
             Text = "Reload",
-            Size = new Size(74, 34),
+            Size = new Size(64, 34),
             CornerRadius = 8,
             FillColor = BgControl,
             BorderColor = BorderSubtle,
             ForeColor = TextSecondary,
+            Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(header.Width - 204, 6)
+            Location = new Point(header.Width - 182, 6)
         };
         _btnReloadPlayer.Click += (_, _) => ReloadCurrentPlayer();
+
+        _btnExportProfile = new ModernButton
+        {
+            Text = "Export",
+            Size = new Size(66, 34),
+            CornerRadius = 8,
+            FillColor = BgControl,
+            BorderColor = BorderSubtle,
+            ForeColor = TextPrimary,
+            Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            Location = new Point(header.Width - 254, 6)
+        };
+        _btnExportProfile.Click += (_, _) => ShowExportProfileDialog();
+
+        _btnImportProfile = new ModernButton
+        {
+            Text = "Import",
+            Size = new Size(70, 34),
+            CornerRadius = 8,
+            FillColor = Color.FromArgb(29, 78, 216),
+            HoverColor = Color.FromArgb(37, 99, 235),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", 8.3f, FontStyle.Bold),
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            Location = new Point(header.Width - 330, 6)
+        };
+        _btnImportProfile.Click += (_, _) => ShowImportProfileDialog();
 
         _lblSaveState = new Label
         {
             Text = "",
-            Font = new Font("Segoe UI", 8f),
+            Font = new Font("Segoe UI", 7.9f),
             ForeColor = StatusGreen,
             TextAlign = ContentAlignment.MiddleRight,
-            Size = new Size(210, 18),
+            Size = new Size(330, 18),
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(header.Width - 210, 42)
+            Location = new Point(header.Width - 330, 42)
         };
 
         header.Controls.AddRange(new Control[]
         {
-            _headerPortrait, _lblHeaderOvr, _lblHeaderName, _lblHeaderMeta, _btnReloadPlayer, _btnApply, _lblSaveState
+            _headerPortrait, _lblHeaderOvr, _lblHeaderName, _lblHeaderMeta,
+            _btnImportProfile, _btnExportProfile, _btnReloadPlayer, _btnApply, _lblSaveState
         });
 
         var tabWrap = new Panel
@@ -618,13 +663,13 @@ internal sealed class RosterEditorPanel : UserControl
         _subTabs = new SegmentedControl
         {
             Dock = DockStyle.Fill,
-            Items = new[] { "Vitals", "Attributes", "Tendencies", "Contract", "Badges", "Stats" },
+            Items = new[] { "Vitals", "Attributes", "Tendencies", "Contract", "Badges", "Stats", "HotZones & Sigs" },
             TrackColor = BgInset,
             ActiveFill = BgControl,
             ActiveText = TextPrimary,
             InactiveText = TextMuted,
             BorderColor = BorderSubtle,
-            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
+            Font = new Font("Segoe UI", 8.1f, FontStyle.Bold)
         };
         _subTabs.SelectedIndexChanged += (_, _) => ShowSubTab(_subTabs.SelectedIndex);
         tabWrap.Controls.Add(_subTabs);
@@ -638,7 +683,7 @@ internal sealed class RosterEditorPanel : UserControl
             Padding = new Padding(12)
         };
 
-        for (int i = 0; i < 6; i++)
+        for (int i = 0; i < 7; i++)
         {
             _subPages[i] = new Panel { Dock = DockStyle.Fill, BackColor = BgInset, Visible = i == 0 };
             subHost.Controls.Add(_subPages[i]);
@@ -650,6 +695,7 @@ internal sealed class RosterEditorPanel : UserControl
         BuildContractTab(_subPages[3]);
         BuildBadgesTab(_subPages[4]);
         BuildStatsTab(_subPages[5]);
+        BuildHotZonesAndSigsTab(_subPages[6]);
 
         host.Controls.Add(subHost);
         host.Controls.Add(tabWrap);
@@ -658,9 +704,156 @@ internal sealed class RosterEditorPanel : UserControl
 
     private void ShowSubTab(int index)
     {
-        for (int i = 0; i < 6; i++)
+        for (int i = 0; i < _subPages.Length; i++)
             _subPages[i].Visible = i == index;
         _subPages[index].BringToFront();
+    }
+
+    // =========================================================================
+    // TAB 7: HOT ZONES (14) & SIGNATURE MOVES (42)
+    // =========================================================================
+    private void BuildHotZonesAndSigsTab(Panel page)
+    {
+        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = BgInset };
+        var grid = new TableLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 3,
+            BackColor = BgInset,
+            Padding = new Padding(2, 2, 16, 18),
+            Location = new Point(0, 0)
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 188));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 188));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 188));
+
+        int r = 0;
+
+        // Header + Quick preset buttons for Hot Zones
+        var hzTop = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            BackColor = BgInset,
+            Margin = new Padding(2, 2, 2, 6)
+        };
+        var lblHzHdr = new Label
+        {
+            Text = "HOT ZONES (14 COURT ZONES)",
+            UseMnemonic = false,
+            Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
+            ForeColor = StatusAmber,
+            AutoSize = true,
+            Margin = new Padding(0, 5, 16, 0)
+        };
+        ModernButton MakePresetBtn(string text, int heat)
+        {
+            var b = new ModernButton
+            {
+                Text = text,
+                Size = new Size(76, 24),
+                CornerRadius = 6,
+                FillColor = BgControl,
+                BorderColor = BorderSubtle,
+                ForeColor = TextSecondary,
+                Font = new Font("Segoe UI", 7.6f, FontStyle.Bold),
+                Margin = new Padding(0, 0, 6, 0)
+            };
+            b.Click += (_, _) =>
+            {
+                foreach (var cb in _hzCombos) cb.SelectedIndex = heat;
+            };
+            return b;
+        }
+        hzTop.Controls.AddRange(new Control[] { lblHzHdr, MakePresetBtn("All Cold", 0), MakePresetBtn("All Neutral", 1), MakePresetBtn("All Hot", 2) });
+        grid.Controls.Add(hzTop, 0, r++);
+        grid.SetColumnSpan(hzTop, 3);
+
+        void AddSectionHeader(string text)
+        {
+            var lbl = new Label
+            {
+                Text = text,
+                UseMnemonic = false,
+                Font = new Font("Segoe UI", 8f, FontStyle.Bold),
+                ForeColor = StatusAmber,
+                AutoSize = true,
+                Margin = new Padding(2, 12, 2, 4)
+            };
+            grid.Controls.Add(lbl, 0, r++);
+            grid.SetColumnSpan(lbl, 3);
+        }
+
+        void AddCell(string label, Control ctl, int col, int row)
+        {
+            var cell = new Panel { Size = new Size(182, 48), BackColor = BgInset, Margin = new Padding(2) };
+            var l = new Label
+            {
+                Text = label,
+                UseMnemonic = false,
+                ForeColor = TextSecondary,
+                Font = new Font("Segoe UI", 8f),
+                AutoSize = true,
+                Location = new Point(0, 0)
+            };
+            ctl.Location = new Point(0, 19);
+            cell.Controls.AddRange(new Control[] { l, ctl });
+            grid.Controls.Add(cell, col, row);
+        }
+
+        for (int i = 0; i < RosterSchema.HotZones.Length; i++)
+        {
+            var hz = RosterSchema.HotZones[i];
+            var cb = MakeDarkCombo(RosterSchema.HotZoneNames, 174);
+            cb.SelectedIndexChanged += (_, _) =>
+            {
+                cb.ForeColor = cb.SelectedIndex switch
+                {
+                    0 => Color.FromArgb(96, 165, 250),  // Cold = Ice Blue
+                    2 => Color.FromArgb(248, 113, 113), // Hot = Coral Red
+                    _ => TextPrimary
+                };
+            };
+            _hzCombos[i] = cb;
+            int col = i % 3;
+            if (col == 0 && i > 0) r++;
+            AddCell(hz.Field.Label, cb, col, r);
+        }
+        r++;
+
+        // Signature Moves grouped by Shooting / Playmaking / Finishing
+        string? curGrp = null;
+        int colIdx = 0;
+        for (int i = 0; i < RosterSchema.Signatures.Length; i++)
+        {
+            var sig = RosterSchema.Signatures[i];
+            if (sig.Group != curGrp)
+            {
+                if (colIdx > 0) r++;
+                curGrp = sig.Group;
+                AddSectionHeader($"SIGNATURE MOVES — {curGrp.ToUpperInvariant()}");
+                colIdx = 0;
+            }
+
+            Control ctl;
+            if (sig.Field.Key == "ShotTiming")
+            {
+                ctl = MakeDarkCombo(RosterSchema.ShotTimingNames, 174);
+            }
+            else
+            {
+                ctl = MakeDarkNumeric(0, sig.Field.MaxValue, 174);
+            }
+            _sigControls[i] = ctl;
+            AddCell(sig.Field.Label, ctl, colIdx, r);
+            colIdx++;
+            if (colIdx == 3) { colIdx = 0; r++; }
+        }
+
+        scroll.Controls.Add(grid);
+        page.Controls.Add(scroll);
     }
 
     // =========================================================================
@@ -1686,6 +1879,12 @@ internal sealed class RosterEditorPanel : UserControl
         _editorHost.Visible = true;
         _lblSaveState.Text = "";
 
+        BindDetailToUi(detail);
+    }
+
+    private void BindDetailToUi(RosterPlayerDetail detail)
+    {
+        var summary = detail.Summary;
         _suppressEvents = true;
         byte[] raw = detail.RawBytes;
 
@@ -1833,6 +2032,26 @@ internal sealed class RosterEditorPanel : UserControl
                 _cmbSeason.Items.Add(s.HistoryLabel);
             _cmbSeason.SelectedIndex = 0;
             LoadSelectedSeasonToInputs();
+        }
+
+        // 7) HOT ZONES (14) & SIGNATURE MOVES (42)
+        for (int i = 0; i < RosterSchema.HotZones.Length; i++)
+        {
+            int heat = Math.Clamp(RosterSchema.ReadBitField(raw, RosterSchema.HotZones[i].Field), 0, 2);
+            _hzCombos[i].SelectedIndex = heat;
+            _hzCombos[i].ForeColor = heat switch
+            {
+                0 => Color.FromArgb(96, 165, 250),
+                2 => Color.FromArgb(248, 113, 113),
+                _ => TextPrimary
+            };
+        }
+        for (int i = 0; i < RosterSchema.Signatures.Length; i++)
+        {
+            var fld = RosterSchema.Signatures[i].Field;
+            int val = Math.Clamp(RosterSchema.ReadBitField(raw, fld), 0, fld.MaxValue);
+            if (_sigControls[i] is ComboBox cb) cb.SelectedIndex = Math.Clamp(val, 0, cb.Items.Count - 1);
+            else if (_sigControls[i] is NumericUpDown nud) nud.Value = Math.Clamp(val, (int)nud.Minimum, (int)nud.Maximum);
         }
 
         _suppressEvents = false;
@@ -2284,6 +2503,17 @@ internal sealed class RosterEditorPanel : UserControl
         }
         SyncSelectedSeasonAwards();
 
+        // 7) HOT ZONES (14) & SIGNATURE MOVES (42)
+        for (int i = 0; i < RosterSchema.HotZones.Length; i++)
+            RosterSchema.WriteBitField(raw, RosterSchema.HotZones[i].Field, Math.Clamp(_hzCombos[i].SelectedIndex, 0, 2));
+        for (int i = 0; i < RosterSchema.Signatures.Length; i++)
+        {
+            var fld = RosterSchema.Signatures[i].Field;
+            int val = _sigControls[i] is ComboBox cb ? Math.Max(0, cb.SelectedIndex)
+                    : (_sigControls[i] is NumericUpDown nud ? (int)nud.Value : 0);
+            RosterSchema.WriteBitField(raw, fld, Math.Clamp(val, 0, fld.MaxValue));
+        }
+
         var (ok, msg) = _roster.SavePlayerDetail(_currentDetail);
         _lblSaveState.Text = ok ? "Tersimpan ke NBA2K23!" : "Gagal menyimpan!";
         _lblSaveState.ForeColor = ok ? StatusGreen : StatusRed;
@@ -2301,6 +2531,387 @@ internal sealed class RosterEditorPanel : UserControl
         {
             _onStatusLog($"[Roster] {msg}", StatusRed);
         }
+    }
+
+    // =========================================================================
+    // EXPORT TEMPLATE & IMPORT PROFILE (JSON / CSV / COPY FROM ROSTER PLAYER)
+    // =========================================================================
+    private void ShowExportProfileDialog()
+    {
+        if (_currentDetail == null) return;
+
+        using var dlg = new Form
+        {
+            Text = "Export Player Profile / Template",
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            StartPosition = FormStartPosition.CenterParent,
+            ClientSize = new Size(430, 206),
+            BackColor = BgSurface,
+            ForeColor = TextPrimary,
+            Font = new Font("Segoe UI", 9f)
+        };
+        dlg.HandleCreated += (_, _) => GdiHelpers.EnableDarkTitleBar(dlg.Handle);
+
+        var lblTitle = new Label
+        {
+            Text = $"Export profil: {_currentDetail.Summary.FullName}",
+            UseMnemonic = false,
+            ForeColor = TextPrimary,
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+            AutoSize = true,
+            Location = new Point(20, 16)
+        };
+        var segFmt = new SegmentedControl
+        {
+            Location = new Point(20, 48),
+            Size = new Size(390, 34),
+            Items = new[] { "JSON Profile (.json)", "CSV Template (.csv)" },
+            TrackColor = BgInset,
+            ActiveFill = Color.FromArgb(29, 78, 216),
+            ActiveText = Color.White,
+            InactiveText = TextMuted,
+            BorderColor = BorderSubtle,
+            Font = new Font("Segoe UI", 8.6f, FontStyle.Bold)
+        };
+        var lblHint = new Label
+        {
+            Text = "Berisi Vitals, 57 Attributes, 99 Tendencies, 64 Badges, 14 Hot Zones, dan 42 Signature Moves — siap diedit sebagai template Created Player.",
+            UseMnemonic = false,
+            ForeColor = TextMuted,
+            Font = new Font("Segoe UI", 8f),
+            Size = new Size(390, 44),
+            Location = new Point(20, 92)
+        };
+        var btnCancel = new ModernButton
+        {
+            Text = "Batal",
+            Size = new Size(88, 34),
+            Location = new Point(220, 154),
+            CornerRadius = 8,
+            FillColor = BgControl,
+            BorderColor = BorderSubtle,
+            ForeColor = TextSecondary,
+            Font = new Font("Segoe UI", 8.6f, FontStyle.Bold)
+        };
+        btnCancel.Click += (_, _) => { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
+
+        var btnGo = new ModernButton
+        {
+            Text = "Export...",
+            Size = new Size(96, 34),
+            Location = new Point(314, 154),
+            CornerRadius = 8,
+            FillColor = AccentBtn,
+            HoverColor = AccentBtnHov,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", 8.6f, FontStyle.Bold)
+        };
+        btnGo.Click += (_, _) => { dlg.DialogResult = DialogResult.OK; dlg.Close(); };
+
+        dlg.Controls.AddRange(new Control[] { lblTitle, segFmt, lblHint, btnCancel, btnGo });
+        if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        bool isJson = segFmt.SelectedIndex == 0;
+        string safe = TeamRosterExporter.SanitizeFileName(_currentDetail.Summary.FullName);
+        using var sfd = new SaveFileDialog
+        {
+            Title = "Simpan Player Profile Template",
+            Filter = isJson ? "JSON Profile (*.json)|*.json" : "CSV Profile (*.csv)|*.csv",
+            DefaultExt = isJson ? "json" : "csv",
+            FileName = $"{safe}_profile.{(isJson ? "json" : "csv")}"
+        };
+        if (sfd.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        try
+        {
+            if (isJson) PlayerProfileIo.ExportToJson(_currentDetail, sfd.FileName);
+            else PlayerProfileIo.ExportToCsv(_currentDetail, sfd.FileName);
+
+            _lblSaveState.Text = $"Template diekspor: {Path.GetFileName(sfd.FileName)}";
+            _lblSaveState.ForeColor = StatusGreen;
+            _onStatusLog($"[Roster] Export template {_currentDetail.Summary.FullName} -> {sfd.FileName}", StatusGreen);
+        }
+        catch (Exception ex)
+        {
+            _lblSaveState.Text = $"Gagal export: {ex.Message}";
+            _lblSaveState.ForeColor = StatusRed;
+        }
+    }
+
+    private void ShowImportProfileDialog()
+    {
+        if (_currentDetail == null) return;
+
+        PlayerProfileData? parsed = null;
+
+        using var dlg = new Form
+        {
+            Text = $"Import Profile -> {_currentDetail.Summary.FullName}",
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            StartPosition = FormStartPosition.CenterParent,
+            ClientSize = new Size(490, 412),
+            BackColor = BgSurface,
+            ForeColor = TextPrimary,
+            Font = new Font("Segoe UI", 9f)
+        };
+        dlg.HandleCreated += (_, _) => GdiHelpers.EnableDarkTitleBar(dlg.Handle);
+
+        var segSource = new SegmentedControl
+        {
+            Location = new Point(20, 16),
+            Size = new Size(450, 32),
+            Items = new[] { "Dari File (.json / .csv)", "Copy dari Pemain Roster" },
+            TrackColor = BgInset,
+            ActiveFill = Color.FromArgb(29, 78, 216),
+            ActiveText = Color.White,
+            InactiveText = TextMuted,
+            BorderColor = BorderSubtle,
+            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
+        };
+
+        // Source panel A: File picker
+        var pnlFile = new Panel { Location = new Point(20, 58), Size = new Size(450, 36), BackColor = BgSurface };
+        var txtPath = new TextBox
+        {
+            Location = new Point(0, 4),
+            Size = new Size(346, 26),
+            ReadOnly = true,
+            BackColor = BgInset,
+            ForeColor = TextSecondary,
+            BorderStyle = BorderStyle.FixedSingle,
+            PlaceholderText = "Pilih file .json atau .csv..."
+        };
+        var btnBrowse = new ModernButton
+        {
+            Text = "Pilih File...",
+            Location = new Point(354, 2),
+            Size = new Size(96, 30),
+            CornerRadius = 7,
+            FillColor = BgControl,
+            BorderColor = BorderSubtle,
+            ForeColor = TextPrimary,
+            Font = new Font("Segoe UI", 8.3f, FontStyle.Bold)
+        };
+        pnlFile.Controls.AddRange(new Control[] { txtPath, btnBrowse });
+
+        // Source panel B: Copy from existing roster player
+        var pnlCopy = new Panel { Location = new Point(20, 58), Size = new Size(450, 36), BackColor = BgSurface, Visible = false };
+        var cmbSrcPlayer = new ComboBox
+        {
+            Location = new Point(0, 4),
+            Size = new Size(450, 28),
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = BgInset,
+            ForeColor = TextPrimary,
+            FlatStyle = FlatStyle.Flat,
+            MaxDropDownItems = 18
+        };
+        var sortedPlayers = _allPlayers
+            .Where(p => p.Index != _currentDetail.Summary.Index)
+            .OrderByDescending(p => p.Ovr)
+            .ThenBy(p => p.LastName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        foreach (var sp in sortedPlayers)
+            cmbSrcPlayer.Items.Add($"{sp.Ovr} - {sp.FullName} ({sp.PosDisplay}, {sp.TeamName})");
+        pnlCopy.Controls.Add(cmbSrcPlayer);
+
+        var lblSecHdr = new Label
+        {
+            Text = "Pilih kategori yang akan diterapkan (wajah & tinggi badan aman):",
+            UseMnemonic = false,
+            ForeColor = TextSecondary,
+            Font = new Font("Segoe UI", 8.3f, FontStyle.Bold),
+            AutoSize = true,
+            Location = new Point(20, 104)
+        };
+
+        CheckBox MakeChk(string text, int x, int y, bool def) => new()
+        {
+            Text = text,
+            UseMnemonic = false,
+            Location = new Point(x, y),
+            Size = new Size(220, 22),
+            Checked = def,
+            ForeColor = TextPrimary,
+            BackColor = BgSurface,
+            Font = new Font("Segoe UI", 8.6f)
+        };
+
+        var chkAttrs  = MakeChk("Attributes (0)",       22, 130, true);
+        var chkTends  = MakeChk("Tendencies (0)",      250, 130, true);
+        var chkBadges = MakeChk("Badges (0)",           22, 156, true);
+        var chkHz     = MakeChk("Hot Zones (0)",       250, 156, true);
+        var chkSigs   = MakeChk("Signature Moves (0)",  22, 182, true);
+        var chkVitals = MakeChk("Vitals & Bio (0)",    250, 182, false);
+
+        var txtLog = new TextBox
+        {
+            Location = new Point(20, 214),
+            Size = new Size(450, 104),
+            Multiline = true,
+            ReadOnly = true,
+            ScrollBars = ScrollBars.Vertical,
+            BackColor = BgInset,
+            ForeColor = TextSecondary,
+            BorderStyle = BorderStyle.FixedSingle,
+            Font = new Font("Consolas", 8.3f),
+            Text = "Pilih file .json / .csv atau pilih pemain NBA sumber untuk melihat pratinjau field yang akan diimpor."
+        };
+
+        var chkAutoSave = new CheckBox
+        {
+            Text = "Langsung simpan ke memori NBA2K23 (Apply Changes)",
+            Location = new Point(22, 326),
+            AutoSize = true,
+            Checked = true,
+            ForeColor = StatusAmber,
+            BackColor = BgSurface,
+            Font = new Font("Segoe UI", 8.4f, FontStyle.Bold)
+        };
+
+        var btnCancel = new ModernButton
+        {
+            Text = "Batal",
+            Size = new Size(88, 34),
+            Location = new Point(268, 362),
+            CornerRadius = 8,
+            FillColor = BgControl,
+            BorderColor = BorderSubtle,
+            ForeColor = TextSecondary,
+            Font = new Font("Segoe UI", 8.6f, FontStyle.Bold)
+        };
+        btnCancel.Click += (_, _) => { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
+
+        var btnImportGo = new ModernButton
+        {
+            Text = "Terapkan",
+            Size = new Size(106, 34),
+            Location = new Point(364, 362),
+            CornerRadius = 8,
+            FillColor = AccentBtn,
+            HoverColor = AccentBtnHov,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", 8.6f, FontStyle.Bold),
+            Enabled = false
+        };
+        btnImportGo.Click += (_, _) => { dlg.DialogResult = DialogResult.OK; dlg.Close(); };
+
+        void RefreshPreview()
+        {
+            if (parsed == null)
+            {
+                btnImportGo.Enabled = false;
+                return;
+            }
+            chkAttrs.Text  = $"Attributes ({parsed.Attributes.Count})";
+            chkTends.Text  = $"Tendencies ({parsed.Tendencies.Count})";
+            chkBadges.Text = $"Badges ({parsed.Badges.Count})";
+            chkHz.Text     = $"Hot Zones ({parsed.HotZones.Count})";
+            chkSigs.Text   = $"Signature Moves ({parsed.Signatures.Count})";
+            chkVitals.Text = $"Vitals & Bio ({parsed.Vitals.Count})";
+
+            chkAttrs.Checked  = parsed.Attributes.Count > 0;
+            chkTends.Checked  = parsed.Tendencies.Count > 0;
+            chkBadges.Checked = parsed.Badges.Count > 0;
+            chkHz.Checked     = parsed.HotZones.Count > 0;
+            chkSigs.Checked   = parsed.Signatures.Count > 0;
+            chkVitals.Checked = false; // Always default OFF to protect created player's face/name/body
+
+            var lines = new List<string>
+            {
+                $"Sumber : {parsed.SourceName}",
+                $"Target : {_currentDetail.Summary.FullName}",
+                $"Siap   : {parsed.Attributes.Count} Attr | {parsed.Tendencies.Count} Tend | {parsed.Badges.Count} Badge | {parsed.HotZones.Count} HZ | {parsed.Signatures.Count} Sig | {parsed.Vitals.Count} Vital"
+            };
+            if (parsed.Warnings.Count > 0)
+            {
+                lines.Add($"Peringatan ({parsed.Warnings.Count} field dilewati):");
+                foreach (var w in parsed.Warnings.Take(20)) lines.Add("  - " + w);
+            }
+            txtLog.Text = string.Join(Environment.NewLine, lines);
+            btnImportGo.Enabled = parsed.Attributes.Count + parsed.Tendencies.Count + parsed.Badges.Count +
+                                  parsed.HotZones.Count + parsed.Signatures.Count + parsed.Vitals.Count > 0;
+        }
+
+        btnBrowse.Click += (_, _) =>
+        {
+            using var ofd = new OpenFileDialog
+            {
+                Title = "Pilih Player Profile (.json / .csv)",
+                Filter = "Player Profile (*.json;*.csv)|*.json;*.csv|JSON (*.json)|*.json|CSV (*.csv)|*.csv"
+            };
+            if (ofd.ShowDialog(dlg) != DialogResult.OK) return;
+            try
+            {
+                txtPath.Text = ofd.FileName;
+                parsed = PlayerProfileIo.ParseFile(ofd.FileName);
+                RefreshPreview();
+            }
+            catch (Exception ex)
+            {
+                parsed = null;
+                txtLog.Text = $"Gagal membaca file: {ex.Message}";
+                btnImportGo.Enabled = false;
+            }
+        };
+
+        cmbSrcPlayer.SelectedIndexChanged += (_, _) =>
+        {
+            if (cmbSrcPlayer.SelectedIndex < 0 || cmbSrcPlayer.SelectedIndex >= sortedPlayers.Count) return;
+            var srcDetail = _roster.LoadPlayerDetail(sortedPlayers[cmbSrcPlayer.SelectedIndex]);
+            if (srcDetail != null)
+            {
+                parsed = PlayerProfileIo.ExtractFromPlayer(srcDetail);
+                RefreshPreview();
+            }
+        };
+
+        segSource.SelectedIndexChanged += (_, _) =>
+        {
+            bool fileMode = segSource.SelectedIndex == 0;
+            pnlFile.Visible = fileMode;
+            pnlCopy.Visible = !fileMode;
+            if (!fileMode && cmbSrcPlayer.Items.Count > 0 && cmbSrcPlayer.SelectedIndex < 0)
+                cmbSrcPlayer.SelectedIndex = 0;
+        };
+
+        dlg.Controls.AddRange(new Control[]
+        {
+            segSource, pnlFile, pnlCopy, lblSecHdr,
+            chkAttrs, chkTends, chkBadges, chkHz, chkSigs, chkVitals,
+            txtLog, chkAutoSave, btnCancel, btnImportGo
+        });
+
+        if (dlg.ShowDialog(FindForm()) != DialogResult.OK || parsed == null) return;
+
+        var opt = new ProfileImportOptions
+        {
+            ImportAttributes = chkAttrs.Checked,
+            ImportTendencies = chkTends.Checked,
+            ImportBadges     = chkBadges.Checked,
+            ImportHotZones   = chkHz.Checked,
+            ImportSignatures = chkSigs.Checked,
+            ImportVitals     = chkVitals.Checked
+        };
+
+        var summary = PlayerProfileIo.ApplyToPlayer(_currentDetail, parsed, opt);
+        BindDetailToUi(_currentDetail);
+
+        if (chkAutoSave.Checked)
+        {
+            SaveCurrentPlayer();
+            _lblSaveState.Text = $"Import & simpan OK ({summary.Total} field)!";
+        }
+        else
+        {
+            _lblSaveState.Text = $"Diimpor {summary.Total} field (klik Apply Changes)";
+            _lblSaveState.ForeColor = StatusAmber;
+        }
+        _onStatusLog($"[Roster] Import ke {_currentDetail.Summary.FullName}: {summary.Attributes} Attr, {summary.Tendencies} Tend, {summary.Badges} Badge, {summary.HotZones} HZ, {summary.Signatures} Sig, {summary.Vitals} Vital.", StatusGreen);
     }
 
     private static TextBox MakeDarkTextBox(int width) => new()

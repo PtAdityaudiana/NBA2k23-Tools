@@ -7,6 +7,8 @@ public readonly record struct FieldDef(int Index, string Name, string Group);
 
 public readonly record struct BitFieldDef(string Key, string Label, int ByteOffset, int BitOffset, int BitWidth, int MaxValue, bool Signed = false);
 
+public readonly record struct GroupedBitFieldDef(string Group, BitFieldDef Field);
+
 public static class RosterSchema
 {
     public const int PlayerStride      = 0x4F0;
@@ -719,4 +721,81 @@ public static class RosterSchema
         if (inch == 12) { ft++; inch = 0; }
         return $"{ft}'{inch}\" ({cm:F1} cm)";
     }
+
+    // === HOT ZONES (14 court zones, 2-bit HOT_ZONE_HEAT: 0=Cold, 1=Neutral, 2=Hot) ===
+    public static readonly string[] HotZoneNames = { "Cold", "Neutral", "Hot" };
+
+    public static readonly GroupedBitFieldDef[] HotZones =
+    {
+        new("Paint & Close", new("HotZoneUnderBasket",      "Under Basket",     0x320, 23, 2, 2)),
+        new("Paint & Close", new("HotZoneCloseLeft",        "Close Left",       0x16C,  7, 2, 2)),
+        new("Paint & Close", new("HotZoneCloseCenter",      "Close Center",     0x320, 25, 2, 2)),
+        new("Paint & Close", new("HotZoneCloseRight",       "Close Right",      0x16C,  9, 2, 2)),
+
+        new("Mid-Range",     new("HotZoneMedLeft",          "Mid Left",         0x324, 28, 2, 2)),
+        new("Mid-Range",     new("HotZoneMedLeftCenter",    "Mid Left-Center",  0x320, 27, 2, 2)),
+        new("Mid-Range",     new("HotZoneMedCenter",        "Mid Center",       0x320, 29, 2, 2)),
+        new("Mid-Range",     new("HotZoneMedRightCenter",   "Mid Right-Center", 0x310, 27, 2, 2)),
+        new("Mid-Range",     new("HotZoneMedRight",         "Mid Right",        0x324, 26, 2, 2)),
+
+        new("Three-Point",   new("HotZoneThreeLeft",        "3PT Left Corner",  0x170,  4, 2, 2)),
+        new("Three-Point",   new("HotZoneThreeLeftCenter",  "3PT Left Wing",    0x37C,  7, 2, 2)),
+        new("Three-Point",   new("HotZoneThreeCenter",      "3PT Top Key",      0x10C,  0, 2, 2)),
+        new("Three-Point",   new("HotZoneThreeRightCenter", "3PT Right Wing",   0x218, 30, 2, 2)),
+        new("Three-Point",   new("HotZoneThreeRight",       "3PT Right Corner", 0x16C,  5, 2, 2)),
+    };
+
+    // === SIGNATURE MOVES / ANIMATIONS (42 fields, 100% CRC32-verified from PLAYERDATA) ===
+    public static readonly string[] ShotTimingNames = { "Very Slow", "Slow", "Normal", "Quick", "Very Quick" };
+
+    public static readonly GroupedBitFieldDef[] Signatures =
+    {
+        // Shooting (15)
+        new("Shooting", new("ShotJumper",         "Jump Shot Base",         0x168,  0, 10, 1023)),
+        new("Shooting", new("ShotRelease",        "Upper Release 1",        0x164, 10, 10, 1023)),
+        new("Shooting", new("ShotRelease2",       "Upper Release 2",        0x164, 20, 10, 1023)),
+        new("Shooting", new("ShotBlendingRatio",  "Animation Blend %",      0x340, 22,  7,  100)),
+        new("Shooting", new("ShotTiming",         "Release Speed (0-4)",    0x328, 23,  3,    4)),
+        new("Shooting", new("FreeThrow",          "Free Throw",             0x2E0,  0,  8,  255)),
+        new("Shooting", new("ShotDribblePullup",  "Dribble Pull-Up",        0x328, 26,  6,   63)),
+        new("Shooting", new("ShotSpin",           "Spin Jumper",            0x17C, 21,  5,   31)),
+        new("Shooting", new("ShotSideHop",        "Hop Jumper",             0x31C,  7,  6,   63)),
+        new("Shooting", new("ShotFromFake",       "Shimmy / Fake Shot",     0x33C, 20,  4,   15)),
+        new("Shooting", new("ShotContested",      "Contested Shot",         0x16C,  0,  5,   31)),
+        new("Shooting", new("PostFade",           "Post Fade",              0x17C, 15,  6,   63)),
+        new("Shooting", new("PostHook",           "Post Hook",              0x16C, 18,  6,   63)),
+        new("Shooting", new("PostOneStepPullup",  "Post Hop / 1-Step",      0x170,  6,  4,   15)),
+        new("Shooting", new("PostSpinShot",       "Post Spin Shot",         0x170, 13,  1,    1)),
+
+        // Playmaking & Movement (11)
+        new("Playmaking & Dribble", new("MotionStyle",        "Motion Style",            0x368, 13, 6,  63)),
+        new("Playmaking & Dribble", new("DribbleStyle",       "Dribble Style",           0x368, 19, 6,  63)),
+        new("Playmaking & Dribble", new("IsoSizeupSig",       "Signature Size-Up",       0x36C,  0, 7, 127)),
+        new("Playmaking & Dribble", new("IsoSizeupEscape",    "Size-Up Escape",          0x36C,  7, 7, 127)),
+        new("Playmaking & Dribble", new("IsoCrossover",       "Moving Crossover",        0x318, 19, 5,  31)),
+        new("Playmaking & Dribble", new("IsoBehindBack",      "Moving Behind Back",      0x310, 17, 4,  15)),
+        new("Playmaking & Dribble", new("IsoSpin",            "Moving Spin",             0x108,  0, 5,  31)),
+        new("Playmaking & Dribble", new("IsoHesitation",      "Moving Hesitation",       0x2E0,  8, 4,  15)),
+        new("Playmaking & Dribble", new("IsoStepback",        "Moving Stepback",         0x16C, 13, 5,  31)),
+        new("Playmaking & Dribble", new("TripleThreatStyle",  "Triple Threat Style",     0x2E4,  3, 5,  31)),
+        new("Playmaking & Dribble", new("PassStyle",          "Pass Style",              0x350,  4, 4,  15)),
+
+        // Finishing & Dunk Packages (16)
+        new("Finishing & Dunks", new("LayupPackage",  "Layup Package",   0x208, 26, 6,  63)),
+        new("Finishing & Dunks", new("DunkPackage1",  "Dunk Package 1",  0x314,  0, 8, 255)),
+        new("Finishing & Dunks", new("DunkPackage2",  "Dunk Package 2",  0x314,  8, 8, 255)),
+        new("Finishing & Dunks", new("DunkPackage3",  "Dunk Package 3",  0x314, 16, 8, 255)),
+        new("Finishing & Dunks", new("DunkPackage4",  "Dunk Package 4",  0x310,  9, 8, 255)),
+        new("Finishing & Dunks", new("DunkPackage5",  "Dunk Package 5",  0x2CC,  0, 8, 255)),
+        new("Finishing & Dunks", new("DunkPackage6",  "Dunk Package 6",  0x2CC,  8, 8, 255)),
+        new("Finishing & Dunks", new("DunkPackage7",  "Dunk Package 7",  0x2CC, 16, 8, 255)),
+        new("Finishing & Dunks", new("DunkPackage8",  "Dunk Package 8",  0x2CC, 24, 8, 255)),
+        new("Finishing & Dunks", new("DunkPackage9",  "Dunk Package 9",  0x2D0,  0, 8, 255)),
+        new("Finishing & Dunks", new("DunkPackage10", "Dunk Package 10", 0x2D0,  8, 8, 255)),
+        new("Finishing & Dunks", new("DunkPackage11", "Dunk Package 11", 0x2D0, 16, 8, 255)),
+        new("Finishing & Dunks", new("DunkPackage12", "Dunk Package 12", 0x2D0, 24, 8, 255)),
+        new("Finishing & Dunks", new("DunkPackage13", "Dunk Package 13", 0x2E4,  8, 8, 255)),
+        new("Finishing & Dunks", new("DunkPackage14", "Dunk Package 14", 0x2E4, 16, 8, 255)),
+        new("Finishing & Dunks", new("DunkPackage15", "Dunk Package 15", 0x2E4, 24, 8, 255)),
+    };
 }

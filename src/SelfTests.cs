@@ -33,6 +33,7 @@ public static class SelfTests
             TestPlayerNameDecoding();
             TestRosterSchemaBitfields();
             TestTeamRosterExport();
+            TestPlayerProfileImportExport();
             TestLiveX64HooksAndBugScenarios();
             Console.WriteLine("ALL SELF-TESTS PASSED.");
             return 0;
@@ -331,6 +332,102 @@ public static class SelfTests
         finally
         {
             if (File.Exists(tmpXlsx)) File.Delete(tmpXlsx);
+            if (File.Exists(tmpCsv))  File.Delete(tmpCsv);
+        }
+    }
+
+    private static void TestPlayerProfileImportExport()
+    {
+        // Build source player with known Attrs, Tends, Badges, all 14 HotZones, and 42 Signatures
+        byte[] srcRaw = new byte[RosterSchema.PlayerStride];
+        srcRaw[RosterSchema.OffOverall] = 89;
+        RosterSchema.WriteUtf16(srcRaw.AsSpan(RosterSchema.OffFirstName, 40), "Cooper");
+        RosterSchema.WriteUtf16(srcRaw.AsSpan(RosterSchema.OffLastName, 40), "Flagg");
+        for (int i = 0; i < RosterSchema.Attributes.Length; i++)
+            srcRaw[RosterSchema.OffAttributes + i] = RosterSchema.EncodeAttribute(65 + (i % 30));
+        for (int i = 0; i < RosterSchema.Tendencies.Length; i++)
+            srcRaw[RosterSchema.OffTendencies + i] = (byte)(i % 95);
+        for (int i = 0; i < RosterSchema.Badges.Length; i++)
+            RosterSchema.SetBadgeLevel(srcRaw, i, i % 5);
+        for (int i = 0; i < RosterSchema.HotZones.Length; i++)
+            RosterSchema.WriteBitField(srcRaw, RosterSchema.HotZones[i].Field, i % 3);
+        for (int i = 0; i < RosterSchema.Signatures.Length; i++)
+        {
+            var fld = RosterSchema.Signatures[i].Field;
+            RosterSchema.WriteBitField(srcRaw, fld, Math.Min(fld.MaxValue, (i * 7 + 3) % (fld.MaxValue + 1)));
+        }
+
+        var src = new RosterPlayerDetail
+        {
+            Summary = new RosterPlayerSummary { FirstName = "Cooper", LastName = "Flagg", Ovr = 89, Pos1 = 3, Pos2 = 2 },
+            RawBytes = srcRaw,
+            HeightCm = 206.0,
+            WingspanCm = 216.0
+        };
+
+        string tmpJson = Path.Combine(Path.GetTempPath(), $"nba2k23_prof_{Guid.NewGuid():N}.json");
+        string tmpCsv  = Path.Combine(Path.GetTempPath(), $"nba2k23_prof_{Guid.NewGuid():N}.csv");
+        try
+        {
+            PlayerProfileIo.ExportToJson(src, tmpJson);
+            PlayerProfileIo.ExportToCsv(src, tmpCsv);
+
+            foreach (string file in new[] { tmpJson, tmpCsv })
+            {
+                byte[] dstRaw = new byte[RosterSchema.PlayerStride];
+                RosterSchema.WriteUtf16(dstRaw.AsSpan(RosterSchema.OffFirstName, 40), "Created");
+                RosterSchema.WriteUtf16(dstRaw.AsSpan(RosterSchema.OffLastName, 40), "Target");
+                dstRaw[RosterSchema.OffOverall] = 72;
+                var dst = new RosterPlayerDetail
+                {
+                    Summary = new RosterPlayerSummary { FirstName = "Created", LastName = "Target", Ovr = 72 },
+                    RawBytes = dstRaw,
+                    HeightCm = 205.5,
+                    WingspanCm = 214.0
+                };
+
+                var parsed = PlayerProfileIo.ParseFile(file);
+                Assert(parsed.Attributes.Count == 57 && parsed.Tendencies.Count == 99 &&
+                       parsed.Badges.Count == 64 && parsed.HotZones.Count == 14 && parsed.Signatures.Count == 42,
+                       $"Parsed count mismatch for {Path.GetExtension(file)}: A={parsed.Attributes.Count} T={parsed.Tendencies.Count} B={parsed.Badges.Count} H={parsed.HotZones.Count} S={parsed.Signatures.Count}");
+
+                // Apply with ImportVitals=false -> preserves Target's OVR/Name/Height!
+                var sum = PlayerProfileIo.ApplyToPlayer(dst, parsed, new ProfileImportOptions { ImportVitals = false });
+                Assert(sum.Attributes == 57 && sum.Tendencies == 99 && sum.Badges == 64 && sum.HotZones == 14 && sum.Signatures == 42 && sum.Vitals == 0,
+                    "Unexpected apply counts");
+                Assert(dst.RawBytes[RosterSchema.OffOverall] == 72 && Math.Abs(dst.HeightCm - 205.5) < 0.01,
+                    "Vitals should remain untouched when ImportVitals=false");
+
+                for (int i = 0; i < RosterSchema.HotZones.Length; i++)
+                    Assert(RosterSchema.ReadBitField(dst.RawBytes, RosterSchema.HotZones[i].Field) == i % 3, $"HotZone {i} mismatch");
+                for (int i = 0; i < RosterSchema.Signatures.Length; i++)
+                {
+                    var fld = RosterSchema.Signatures[i].Field;
+                    int expected = Math.Min(fld.MaxValue, (i * 7 + 3) % (fld.MaxValue + 1));
+                    Assert(RosterSchema.ReadBitField(dst.RawBytes, fld) == expected, $"Sig {fld.Key} mismatch");
+                }
+            }
+
+            // Fuzzy alias test (2KRatings-style handwritten JSON)
+            string aliasJson = """
+            {
+              "attributes": { "3PT Shot": 84, "Ball Handle": 82, "Close Shot": 86 },
+              "badges": { "Clamps": "Gold", "Chase Down Artist": "HOF" },
+              "hotZones": { "Left Corner 3": "Hot", "Top Key 3": "Cold" },
+              "signatures": { "Jump Shot Base": 248, "Release Speed": "Quick" }
+            }
+            """;
+            var aliasParsed = PlayerProfileIo.ParseJson(aliasJson);
+            Assert(aliasParsed.Attributes.Count == 3 && aliasParsed.Badges.Count == 2 &&
+                   aliasParsed.HotZones.Count == 2 && aliasParsed.Signatures.Count == 2 &&
+                   aliasParsed.Warnings.Count == 0,
+                   $"Alias parse failed: warnings={string.Join("; ", aliasParsed.Warnings)}");
+
+            Console.WriteLine("[PASS] PlayerProfileIo JSON & CSV round-trip (57 Attrs, 99 Tends, 64 Badges, 14 HotZones, 42 Sigs + aliases).");
+        }
+        finally
+        {
+            if (File.Exists(tmpJson)) File.Delete(tmpJson);
             if (File.Exists(tmpCsv))  File.Delete(tmpCsv);
         }
     }
