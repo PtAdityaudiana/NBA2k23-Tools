@@ -117,6 +117,13 @@ public sealed class MainForm : Form
         _config = TrainerConfig.Load();
 
         Text = "NBA 2K23 Shot Trainer & Roster Editor";
+        try
+        {
+            string? exePath = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exePath))
+                Icon = Icon.ExtractAssociatedIcon(exePath);
+        }
+        catch { /* fallback to default icon */ }
         Size = new Size(1220, 780);
         MinimumSize = new Size(1100, 710);
         StartPosition = FormStartPosition.CenterScreen;
