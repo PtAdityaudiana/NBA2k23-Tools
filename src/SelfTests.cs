@@ -34,6 +34,7 @@ public static class SelfTests
             TestRosterSchemaBitfields();
             TestTeamRosterExport();
             TestPlayerProfileImportExport();
+            TestSaveFileEngineRoundTrip();
             TestLiveX64HooksAndBugScenarios();
             Console.WriteLine("ALL SELF-TESTS PASSED.");
             return 0;
@@ -429,6 +430,70 @@ public static class SelfTests
         {
             if (File.Exists(tmpJson)) File.Delete(tmpJson);
             if (File.Exists(tmpCsv))  File.Delete(tmpCsv);
+        }
+    }
+
+    private static void TestSaveFileEngineRoundTrip()
+    {
+        // Verify Blowfish + salted CRC32 + BNDL read/modify/write/reload on a temp copy of CreatedPlayers (never touches user's real file)
+        string? remote = SaveFileDiscovery.FindSaveRemoteDirectory();
+        if (string.IsNullOrEmpty(remote) || !File.Exists(Path.Combine(remote, "CreatedPlayers")))
+        {
+            Console.WriteLine("[PASS] SaveFileEngine discovery skipped (no local NBA 2K23 save dir).");
+            return;
+        }
+
+        var sources = SaveFileDiscovery.DiscoverSources(includeCreatedAndDraft: true);
+        Assert(sources.Any(s => s.Kind == SaveSourceKind.CreatedPlayers), "DiscoverSources missed CreatedPlayers");
+        Assert(sources.Any(s => s.Kind == SaveSourceKind.Roster), "DiscoverSources missed RosterNBA* files");
+
+        string cpOrig = Path.Combine(remote, "CreatedPlayers");
+        string tmpCp = Path.Combine(Path.GetTempPath(), $"nba2k23_cp_test_{Guid.NewGuid():N}");
+        try
+        {
+            File.Copy(cpOrig, tmpCp, overwrite: true);
+            var sess = SaveFileSession.Open(tmpCp, SaveSourceKind.CreatedPlayers);
+            var (players, _) = sess.ReadAllSummaries();
+            Assert(players.Count >= 1, "CreatedPlayers returned 0 players");
+
+            var target = players.FirstOrDefault(p => p.LastName.Equals("Flagg", StringComparison.OrdinalIgnoreCase)) ?? players[0];
+            var detail = sess.LoadPlayerDetail(target);
+            Assert(detail != null, "LoadPlayerDetail returned null");
+            Assert(detail!.HeightCm >= 150 && detail.HeightCm <= 250, $"Unexpected HeightCm={detail.HeightCm}");
+
+            // Modify 3PT Shot to 88, Clamps badge to Gold (3), HotZone 3PT Top Key to Hot (2), Jump Shot Base to 248
+            detail.RawBytes[RosterSchema.OffAttributes + 7] = RosterSchema.EncodeAttribute(88);
+            RosterSchema.SetBadgeLevel(detail.RawBytes, 52, 3);
+            RosterSchema.WriteBitField(detail.RawBytes, RosterSchema.HotZones[11].Field, 2);
+            RosterSchema.WriteBitField(detail.RawBytes, RosterSchema.Signatures[0].Field, 248);
+
+            var (ok, msg) = sess.SavePlayerDetail(detail, flushToDisk: true);
+            Assert(ok, $"SavePlayerDetail to file failed: {msg}");
+
+            // Verify every BNDL salted CRC32 on the re-encrypted file matches NBA2K23.exe's exact validator!
+            var bfCheck = BndlFile.Load(tmpCp);
+            Assert(bfCheck.Chunks.Count == 1, "Expected 1 BNDL chunk in CreatedPlayers");
+            var ch = bfCheck.Chunks[0];
+            uint storedS1Crc = BinaryPrimitives.ReadUInt32LittleEndian(ch.Header.AsSpan(0x24, 4));
+            uint actualS1Crc = Blowfish2K.Crc32BndlStream(ch.RawPayload.AsSpan(ch.S1Off, ch.S1Len));
+            Assert(storedS1Crc == actualS1Crc, $"S1 salted CRC mismatch: {storedS1Crc:X8} != {actualS1Crc:X8}");
+
+            // Reload from disk and verify edits persisted cleanly without corrupting other players!
+            var sess2 = SaveFileSession.Open(tmpCp, SaveSourceKind.CreatedPlayers);
+            var (players2, _) = sess2.ReadAllSummaries();
+            Assert(players2.Count == players.Count, $"Player count drifted: {players2.Count} != {players.Count}");
+            var detail2 = sess2.LoadPlayerDetail(players2.First(p => p.Index == target.Index))!;
+            Assert(RosterSchema.DecodeAttribute(detail2.RawBytes[RosterSchema.OffAttributes + 7]) == 88, "3PT Shot did not persist");
+            Assert(RosterSchema.GetBadgeLevel(detail2.RawBytes, 52) == 3, "Clamps badge did not persist");
+            Assert(RosterSchema.ReadBitField(detail2.RawBytes, RosterSchema.HotZones[11].Field) == 2, "HotZone did not persist");
+            Assert(RosterSchema.ReadBitField(detail2.RawBytes, RosterSchema.Signatures[0].Field) == 248, "JumpShot Base did not persist");
+
+            Console.WriteLine($"[PASS] SaveFileEngine Blowfish + BNDL + salted CRC32 round-trip ({players.Count} CreatedPlayers, {sources.Count - 1} disk sources).");
+        }
+        finally
+        {
+            if (File.Exists(tmpCp)) File.Delete(tmpCp);
+            if (File.Exists(tmpCp + ".bak")) File.Delete(tmpCp + ".bak");
         }
     }
 

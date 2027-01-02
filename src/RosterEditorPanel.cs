@@ -35,6 +35,8 @@ internal sealed class RosterEditorPanel : UserControl
     private bool _hasLoadedOnce;
 
     // Left sidebar
+    private ComboBox _cmbSource = null!;
+    private ModernButton _btnBrowseSource = null!;
     private TextBox _txtSearch = null!;
     private ModernButton _btnRefresh = null!;
     private ComboBox _cmbFilter = null!;
@@ -356,11 +358,53 @@ internal sealed class RosterEditorPanel : UserControl
             Margin = new Padding(0, 0, 12, 0)
         };
 
-        var topControls = new Panel { Dock = DockStyle.Top, Height = 132, BackColor = BgSurface };
+        var topControls = new Panel { Dock = DockStyle.Top, Height = 168, BackColor = BgSurface };
+
+        _cmbSource = new ComboBox
+        {
+            Location = new Point(0, 0),
+            Size = new Size(232, 28),
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = BgInset,
+            ForeColor = StatusAmber,
+            FlatStyle = FlatStyle.Flat,
+            Font = new Font("Segoe UI", 8.4f, FontStyle.Bold),
+            MaxDropDownItems = 18
+        };
+        _cmbSource.SelectedIndexChanged += (_, _) =>
+        {
+            if (_suppressEvents) return;
+            if (_cmbSource.SelectedItem is SaveSourceInfo src)
+            {
+                _roster.SetSource(src);
+                _currentDetail = null;
+                if (src.Kind is SaveSourceKind.CreatedPlayers or SaveSourceKind.DraftClass)
+                {
+                    _suppressEvents = true;
+                    _chkLeagueOnly.Checked = false;
+                    _txtSearch.Text = string.Empty;
+                    _suppressEvents = false;
+                }
+                RefreshRosterData(silentIfNotRunning: false);
+            }
+        };
+
+        _btnBrowseSource = new ModernButton
+        {
+            Text = "...",
+            Size = new Size(32, 26),
+            Location = new Point(236, 1),
+            CornerRadius = 7,
+            FillColor = BgControl,
+            BorderColor = BorderSubtle,
+            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+            ForeColor = TextPrimary
+        };
+        _btnBrowseSource.Click += (_, _) => BrowseCustomSaveFile();
 
         var searchWrap = new RoundedPanel
         {
-            Location = new Point(0, 0),
+            Location = new Point(0, 34),
             Size = new Size(188, 32),
             CornerRadius = 8,
             SurfaceColor = BgInset,
@@ -383,18 +427,22 @@ internal sealed class RosterEditorPanel : UserControl
         {
             Text = "Refresh",
             Size = new Size(74, 32),
-            Location = new Point(194, 0),
+            Location = new Point(194, 34),
             CornerRadius = 8,
             FillColor = BgControl,
             BorderColor = BorderSubtle,
             Font = new Font("Segoe UI", 8.4f, FontStyle.Bold),
             ForeColor = TextPrimary
         };
-        _btnRefresh.Click += (_, _) => RefreshRosterData(silentIfNotRunning: false);
+        _btnRefresh.Click += (_, _) =>
+        {
+            PopulateSources(preserveSelection: true);
+            RefreshRosterData(silentIfNotRunning: false);
+        };
 
         _cmbFilter = new ComboBox
         {
-            Location = new Point(0, 40),
+            Location = new Point(0, 74),
             Size = new Size(268, 28),
             DropDownStyle = ComboBoxStyle.DropDownList,
             BackColor = BgInset,
@@ -424,7 +472,7 @@ internal sealed class RosterEditorPanel : UserControl
             ForeColor = TextSecondary,
             BackColor = BgSurface,
             Font = new Font("Segoe UI", 8.4f),
-            Location = new Point(2, 74),
+            Location = new Point(2, 108),
             Cursor = Cursors.Hand
         };
         _chkLeagueOnly.CheckedChanged += (_, _) =>
@@ -443,7 +491,7 @@ internal sealed class RosterEditorPanel : UserControl
         {
             Text = "OVR v",
             Size = new Size(80, 24),
-            Location = new Point(0, 100),
+            Location = new Point(0, 134),
             CornerRadius = 6,
             FillColor = BgInset,
             BorderColor = BorderSubtle,
@@ -464,10 +512,11 @@ internal sealed class RosterEditorPanel : UserControl
             Font = new Font("Consolas", 8.5f),
             TextAlign = ContentAlignment.MiddleRight,
             Size = new Size(150, 24),
-            Location = new Point(118, 100)
+            Location = new Point(118, 134)
         };
 
-        topControls.Controls.AddRange(new Control[] { searchWrap, _btnRefresh, _cmbFilter, _chkLeagueOnly, _btnSort, _lblCount });
+        topControls.Controls.AddRange(new Control[] { _cmbSource, _btnBrowseSource, searchWrap, _btnRefresh, _cmbFilter, _chkLeagueOnly, _btnSort, _lblCount });
+        PopulateSources(preserveSelection: false);
 
         var listInset = new RoundedPanel
         {
@@ -1647,6 +1696,61 @@ internal sealed class RosterEditorPanel : UserControl
     }
 
     // =========================================================================
+    // ROSTER SOURCE DISCOVERY (LIVE MEMORY / CREATED PLAYERS / SAVED ROSTERS)
+    // =========================================================================
+    private void PopulateSources(bool preserveSelection)
+    {
+        string prevPath = preserveSelection ? _roster.ActiveSource.FilePath : string.Empty;
+        SaveSourceKind prevKind = preserveSelection ? _roster.ActiveSource.Kind : SaveSourceKind.LiveMemory;
+
+        var sources = SaveFileDiscovery.DiscoverSources(includeCreatedAndDraft: true);
+        _suppressEvents = true;
+        _cmbSource.BeginUpdate();
+        _cmbSource.Items.Clear();
+        int matchIdx = 0;
+        for (int i = 0; i < sources.Count; i++)
+        {
+            _cmbSource.Items.Add(sources[i]);
+            if (preserveSelection && sources[i].Kind == prevKind &&
+                string.Equals(sources[i].FilePath, prevPath, StringComparison.OrdinalIgnoreCase))
+                matchIdx = i;
+        }
+        // Keep custom-browsed file if it wasn't in auto-discovered list
+        if (preserveSelection && prevKind != SaveSourceKind.LiveMemory && matchIdx == 0 && File.Exists(prevPath))
+        {
+            _cmbSource.Items.Add(_roster.ActiveSource);
+            matchIdx = _cmbSource.Items.Count - 1;
+        }
+        if (_cmbSource.Items.Count > 0) _cmbSource.SelectedIndex = matchIdx;
+        _cmbSource.EndUpdate();
+        _suppressEvents = false;
+    }
+
+    private void BrowseCustomSaveFile()
+    {
+        string? initDir = SaveFileDiscovery.FindSaveRemoteDirectory();
+        using var ofd = new OpenFileDialog
+        {
+            Title = "Pilih File Roster / CreatedPlayers / DraftClass NBA 2K23",
+            InitialDirectory = initDir ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            Filter = "NBA 2K23 Save Files (RosterNBA*;CreatedPlayers;DraftClass*;MyLEAGUE*)|RosterNBA*;CreatedPlayers;DraftClass*;MyLEAGUE*|All Files (*.*)|*.*"
+        };
+        if (ofd.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        string fn = Path.GetFileName(ofd.FileName);
+        var kind = fn.StartsWith("CreatedPlayers", StringComparison.OrdinalIgnoreCase) ? SaveSourceKind.CreatedPlayers
+                 : fn.StartsWith("DraftClass", StringComparison.OrdinalIgnoreCase) ? SaveSourceKind.DraftClass
+                 : SaveSourceKind.Roster;
+        var src = new SaveSourceInfo(kind, $"File: {fn}", ofd.FileName);
+        _roster.SetSource(src);
+        _suppressEvents = true;
+        _cmbSource.Items.Add(src);
+        _cmbSource.SelectedIndex = _cmbSource.Items.Count - 1;
+        _suppressEvents = false;
+        RefreshRosterData(silentIfNotRunning: false);
+    }
+
+    // =========================================================================
     // ROSTER LOAD / FILTER / SELECT
     // =========================================================================
     public void RefreshRosterData(bool silentIfNotRunning)
@@ -1657,7 +1761,7 @@ internal sealed class RosterEditorPanel : UserControl
         if (!ok)
         {
             if (!silentIfNotRunning) _onStatusLog($"[Roster] {msg}", StatusAmber);
-            _lblEmptyMsg.Text = $"MyLeague Roster Editor\n\n{msg}\n\nKlik 'Refresh' setelah membuka MyLeague / Roster di NBA 2K23.";
+            _lblEmptyMsg.Text = $"NBA 2K23 Roster Editor\n\n{msg}\n\nPilih 'Created Players' atau file Roster di dropdown kiri atas\nuntuk langsung edit tanpa perlu masuk MyLeague!";
             return;
         }
 
@@ -2515,7 +2619,11 @@ internal sealed class RosterEditorPanel : UserControl
         }
 
         var (ok, msg) = _roster.SavePlayerDetail(_currentDetail);
-        _lblSaveState.Text = ok ? "Tersimpan ke NBA2K23!" : "Gagal menyimpan!";
+        _lblSaveState.Text = ok
+            ? (msg.Contains("RAM", StringComparison.Ordinal)
+                ? $"Tersimpan ke {Path.GetFileName(_roster.ActiveSource.FilePath)} + RAM!"
+                : (_roster.IsFileMode ? $"Tersimpan ke {Path.GetFileName(_roster.ActiveSource.FilePath)}!" : "Tersimpan ke NBA2K23!"))
+            : "Gagal menyimpan!";
         _lblSaveState.ForeColor = ok ? StatusGreen : StatusRed;
 
         if (ok)

@@ -78,6 +78,7 @@ public static class RosterSchema
     public static readonly BitFieldDef FldForceNonStarter     = new("ForceNonStarter",      "Force Non-Starter",             0x2D8, 26,  2, 2);
     public static readonly BitFieldDef FldDraftPick           = new("DraftedPick",          "Draft Pick",                    0x2EE,  6,  6, 63);
     public static readonly BitFieldDef FldDraftRound          = new("DraftedRound",         "Draft Round",                   0x310, 21,  4, 15);
+    public static readonly BitFieldDef FldCachedOverallValid  = new("CachedOverallValid",   "Cached Overall Valid",          0x318,  6,  1, 1);
     public static readonly BitFieldDef FldProtectedInDraft    = new("IsProtectedInDraft",   "Protected In Expansion Draft",  0x318, 31,  1, 1);
     public static readonly BitFieldDef FldBecomeCoach         = new("MakeACoach",           "Become a Coach After Retire",   0x324, 30,  1, 1);
     public static readonly BitFieldDef FldRosterYear          = new("RosterYear",           "Year of Age Calculation [*]",   0x328,  0, 11, 2047);

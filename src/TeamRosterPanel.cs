@@ -73,6 +73,7 @@ internal sealed class TeamRosterPanel : UserControl
     private List<ColSpec> _activeCols = new();
 
     // Left team sidebar
+    private ComboBox? _cmbSource;
     private TextBox _txtTeamSearch = null!;
     private ModernButton _btnRefresh = null!;
     private Label _lblTeamCount = null!;
@@ -144,10 +145,39 @@ internal sealed class TeamRosterPanel : UserControl
             Margin = new Padding(0, 0, 12, 0)
         };
 
-        var topBar = new Panel { Dock = DockStyle.Top, Height = 64, BackColor = BgSurface };
+        int topOffset = _isPlayoffs ? 0 : 34;
+        var topBar = new Panel { Dock = DockStyle.Top, Height = 64 + topOffset, BackColor = BgSurface };
+
+        if (!_isPlayoffs)
+        {
+            _cmbSource = new ComboBox
+            {
+                Location = new Point(0, 0),
+                Size = new Size(212, 28),
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = BgInset,
+                ForeColor = StatusAmber,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
+                MaxDropDownItems = 18
+            };
+            _cmbSource.SelectedIndexChanged += (_, _) =>
+            {
+                if (_suppressEvents) return;
+                if (_cmbSource.SelectedItem is SaveSourceInfo src)
+                {
+                    _roster.SetSource(src);
+                    _selectedTeam = null;
+                    RefreshTeams(silentIfNotRunning: false);
+                }
+            };
+            topBar.Controls.Add(_cmbSource);
+            PopulateSources(preserveSelection: false);
+        }
+
         var searchWrap = new RoundedPanel
         {
-            Location = new Point(0, 0),
+            Location = new Point(0, topOffset),
             Size = new Size(138, 32),
             CornerRadius = 8,
             SurfaceColor = BgInset,
@@ -170,21 +200,25 @@ internal sealed class TeamRosterPanel : UserControl
         {
             Text = "Refresh",
             Size = new Size(68, 32),
-            Location = new Point(144, 0),
+            Location = new Point(144, topOffset),
             CornerRadius = 8,
             FillColor = BgControl,
             BorderColor = BorderSubtle,
             Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
             ForeColor = TextPrimary
         };
-        _btnRefresh.Click += (_, _) => RefreshTeams(silentIfNotRunning: false);
+        _btnRefresh.Click += (_, _) =>
+        {
+            if (!_isPlayoffs) PopulateSources(preserveSelection: true);
+            RefreshTeams(silentIfNotRunning: false);
+        };
 
         _lblTeamCount = new Label
         {
             Text = _isPlayoffs ? "0 tim playoffs" : "0 tim liga",
             ForeColor = TextMuted,
             Font = new Font("Consolas", 8.2f),
-            Location = new Point(2, 40),
+            Location = new Point(2, 40 + topOffset),
             AutoSize = true
         };
 
@@ -488,6 +522,29 @@ internal sealed class TeamRosterPanel : UserControl
         host.Controls.Add(header);
     }
 
+    private void PopulateSources(bool preserveSelection)
+    {
+        if (_cmbSource == null) return;
+        string prevPath = preserveSelection ? _roster.ActiveSource.FilePath : string.Empty;
+        SaveSourceKind prevKind = preserveSelection ? _roster.ActiveSource.Kind : SaveSourceKind.LiveMemory;
+
+        var sources = SaveFileDiscovery.DiscoverSources(includeCreatedAndDraft: false);
+        _suppressEvents = true;
+        _cmbSource.BeginUpdate();
+        _cmbSource.Items.Clear();
+        int matchIdx = 0;
+        for (int i = 0; i < sources.Count; i++)
+        {
+            _cmbSource.Items.Add(sources[i]);
+            if (preserveSelection && sources[i].Kind == prevKind &&
+                string.Equals(sources[i].FilePath, prevPath, StringComparison.OrdinalIgnoreCase))
+                matchIdx = i;
+        }
+        if (_cmbSource.Items.Count > 0) _cmbSource.SelectedIndex = matchIdx;
+        _cmbSource.EndUpdate();
+        _suppressEvents = false;
+    }
+
     // =========================================================================
     // LOAD TEAMS & TEAM PLAYERS
     // =========================================================================
@@ -498,7 +555,7 @@ internal sealed class TeamRosterPanel : UserControl
         if (!ok)
         {
             if (!silentIfNotRunning) _onStatusLog($"[TeamRoster] {msg}", StatusAmber);
-            _lblEmptyMsg.Text = $"{(_isPlayoffs ? "Playoffs Roster Editor" : "Team Roster Editor")}\n\n{msg}\n\nKlik 'Refresh' setelah membuka MyLeague / Roster di NBA 2K23.";
+            _lblEmptyMsg.Text = $"{(_isPlayoffs ? "Playoffs Roster Editor" : "Team Roster Editor")}\n\n{msg}\n\n{(_isPlayoffs ? "Klik 'Refresh' setelah membuka MyLeague di NBA 2K23." : "Pilih file Roster di dropdown kiri atas untuk langsung edit tanpa MyLeague, atau klik 'Refresh' saat game berjalan.")}";
             return;
         }
 
@@ -530,7 +587,8 @@ internal sealed class TeamRosterPanel : UserControl
         }
         else
         {
-            _roster.LoadRegularSeasonTeamStats(out _playoffRecords);
+            if (_roster.IsFileMode) _playoffRecords = new Dictionary<int, PlayoffTeamRecord>();
+            else _roster.LoadRegularSeasonTeamStats(out _playoffRecords);
             _teams = teams.Where(t => t.PlayerCount > 0 || t.Index < 30).OrderBy(t => t.TeamId).ToList();
         }
 
@@ -1538,14 +1596,11 @@ internal sealed class TeamRosterPanel : UserControl
             return;
         }
 
-        int saved = 0;
-        string? lastErr = null;
-        foreach (var row in dirtyRows)
-        {
-            var (ok, msg) = _roster.SavePlayerDetail(row.Detail);
-            if (ok) { row.Dirty = false; saved++; }
-            else lastErr = msg;
-        }
+        var (batchOk, batchMsg) = _roster.SavePlayersBatch(dirtyRows.Select(r => r.Detail).ToList());
+        int saved = batchOk ? dirtyRows.Count : 0;
+        string? lastErr = batchOk ? null : batchMsg;
+        if (batchOk)
+            foreach (var row in dirtyRows) row.Dirty = false;
 
         if (_isPlayoffs && saved > 0)
             _roster.LoadPlayoffStats(out _playoffStatsByUid, out _playoffRecords);
@@ -1564,15 +1619,17 @@ internal sealed class TeamRosterPanel : UserControl
 
         if (lastErr == null)
         {
-            _lblSaveState.Text = $"{saved} pemain disimpan ke NBA2K23!";
+            _lblSaveState.Text = _roster.IsFileMode
+                ? $"{saved} pemain disimpan ke {Path.GetFileName(_roster.ActiveSource.FilePath)}!"
+                : $"{saved} pemain disimpan ke NBA2K23!";
             _lblSaveState.ForeColor = StatusGreen;
-            _onStatusLog($"[TeamRoster] {_selectedTeam?.FullName}: {saved} pemain berhasil disimpan.", StatusGreen);
+            _onStatusLog($"[TeamRoster] {_selectedTeam?.FullName}: {batchMsg}", StatusGreen);
         }
         else
         {
-            _lblSaveState.Text = $"Tersimpan {saved}/{dirtyRows.Count}: {lastErr}";
+            _lblSaveState.Text = lastErr;
             _lblSaveState.ForeColor = StatusRed;
-            _onStatusLog($"[TeamRoster] Sebagian gagal: {lastErr}", StatusRed);
+            _onStatusLog($"[TeamRoster] Gagal menyimpan: {lastErr}", StatusRed);
         }
     }
 

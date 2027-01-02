@@ -152,6 +152,8 @@ public sealed class RosterEngine : IDisposable
 {
     private const long RosterDirDefaultRva = 0x6CB9420;
     private const long SeasonGlobalPtrRva  = 0x6CB8438; // g_Season* (Schedule +0x28, BoxScoreStatBank +0x1B6B4)
+    private const long CreatedPoolPtrRva   = 0x6CB83B0; // g_CreatedPlayerPool* (500 x 0x678: PLAYERDATA + APPEARANCEDATA @ +0x4F0)
+    private const int  CreatedPlayerStride = 0x678;
     private const int RosterDirEntrySize   = 0x20;
     private const int RosterDirScanCount   = 64;
 
@@ -159,6 +161,10 @@ public sealed class RosterEngine : IDisposable
     private int _pid;
     private long _modBase;
     private long _modEnd;
+    private SaveFileSession? _fileSession;
+
+    public SaveSourceInfo ActiveSource { get; private set; } = new(SaveSourceKind.LiveMemory, "Live Memory (NBA2K23.exe)", string.Empty);
+    public bool IsFileMode => ActiveSource.Kind != SaveSourceKind.LiveMemory;
 
     public long PlayerTableAddr { get; private set; }
     public int PlayerCount { get; private set; }
@@ -167,7 +173,13 @@ public sealed class RosterEngine : IDisposable
     public long SeasonStatsAddr { get; private set; }
     public int SeasonStatsCount { get; private set; }
 
-    public bool IsConnected => _hProcess != IntPtr.Zero && IsProcessAlive();
+    public bool IsConnected => IsFileMode ? _fileSession != null : (_hProcess != IntPtr.Zero && IsProcessAlive());
+
+    public void SetSource(SaveSourceInfo source)
+    {
+        ActiveSource = source;
+        _fileSession = null;
+    }
 
     public (bool Success, string Message) RefreshRoster(
         out List<RosterPlayerSummary> players,
@@ -175,6 +187,23 @@ public sealed class RosterEngine : IDisposable
     {
         players = new List<RosterPlayerSummary>();
         teams = new List<RosterTeamInfo>();
+
+        if (IsFileMode)
+        {
+            try
+            {
+                _fileSession = SaveFileSession.Open(ActiveSource.FilePath, ActiveSource.Kind);
+                var (fp, ft) = _fileSession.ReadAllSummaries();
+                players = fp;
+                teams = ft;
+                return (true, $"File dimuat: {ActiveSource.DisplayLabel} ({players.Count} pemain{(teams.Count > 0 ? $", {teams.Count} tim" : "")}).");
+            }
+            catch (Exception ex)
+            {
+                _fileSession = null;
+                return (false, $"Gagal memuat {Path.GetFileName(ActiveSource.FilePath)}: {ex.Message}");
+            }
+        }
 
         if (!EnsureProcess(out string err))
             return (false, err);
@@ -300,6 +329,9 @@ public sealed class RosterEngine : IDisposable
 
     public RosterPlayerDetail? LoadPlayerDetail(RosterPlayerSummary summary)
     {
+        if (IsFileMode)
+            return _fileSession?.LoadPlayerDetail(summary);
+
         if (!IsConnected || summary.Address == 0) return null;
 
         byte[] raw = new byte[RosterSchema.PlayerStride];
@@ -354,43 +386,22 @@ public sealed class RosterEngine : IDisposable
 
     public (bool Success, string Message) SavePlayerDetail(RosterPlayerDetail detail)
     {
+        if (IsFileMode)
+        {
+            if (_fileSession == null) return (false, "File roster belum dimuat.");
+            var (ok, msg) = _fileSession.SavePlayerDetail(detail, flushToDisk: true);
+            if (ok && ActiveSource.Kind == SaveSourceKind.CreatedPlayers && TrySyncCreatedPlayerToLiveRam(detail))
+                return (true, $"{msg} + disinkronkan ke RAM NBA2K23!");
+            return (ok, msg);
+        }
+
         if (!IsConnected) return (false, "NBA2K23.exe tidak terhubung.");
 
-        // Write ONLY verified pointer-free regions of the 0x4F0 PLAYERDATA struct
-        // Skips 0x060..0x067 (CurrentTeam*) and 0x078..0x0AF (ContractTeam*, Head*, Appearance*, Skin*, Acc*, Boost*, Blacktop*)
-        var safeRanges = new (int Offset, int Length)[]
-        {
-            (0x000, 0x060), // LastName, FirstName, Weight
-            (0x06C, 0x00C), // BirthYear/Month/Day, Jersey, PeakStart/End, SeasonHighDefReb
-            (0x0B0, 0x004), // CollegeId (From), DraftedTeamId
-            (0x0D0, 0x004), // Pos1/2/3, DominantHand, DominantDunkHand
-            (0x108, 0x008), // IsoSpin, HotZoneThreeCenter
-            (0x138, 0x004), // TwoWayNBADaysLeft
-            (0x144, 0x004), // PlayType1..4, PlayInitiator
-            (0x154, 0x020), // NameOrder, DraftYear, Highs, ShotJumper/Release/Contested, HotZones, IsoStepback, PostHook/1Step/SpinShot
-            (0x17C, 0x004), // PostFade, ShotSpin
-            (0x180, 0x068), // Wage1..6, QualifiesForWorldSquad, NickName, JerseyNickName
-            (0x208, 0x014), // Loyalty, PlayForWinner, FinancialSec, LayupPackage, ResignStatus, HotZoneThreeRightCenter
-            (0x2CC, 0x008), // DunkPackage5..12
-            (0x2D8, 0x018), // ForceNonStarter, FreeThrow, IsoHesitation, TripleThreat, DunkPackage13..15, DraftedPick
-            (0x310, 0x070), // DraftRound, Contract/Ext, Highs, HotZones, DunkPackage1..4, Sigs (Dribble/Motion/Pass/Sizeup/Pullup/Blend/Timing)
-            (RosterSchema.OffOverall, RosterSchema.PlayerStride - RosterSchema.OffOverall), // OVR, 57 Attrs, 99 Tends, Badges
-        };
+        // Clear CachedOverallValid so NBA 2K23 immediately recalculates true OVR from updated attributes
+        RosterSchema.WriteBitField(detail.RawBytes, RosterSchema.FldCachedOverallValid, 0);
 
-        foreach (var (off, len) in safeRanges)
-        {
-            if (!WriteBytes(detail.Summary.Address + off, detail.RawBytes.AsSpan(off, len)))
-                return (false, $"Gagal menulis blok 0x{off:X3} ke memori NBA2K23.");
-        }
-
-        // Write Height & Wingspan to Appearance struct if valid
-        if (detail.BodyAddress > 0x10000 && detail.BodyAddress < 0x7FFFFFFFFFFFL && detail.HeightCm >= 120 && detail.HeightCm <= 260)
-        {
-            byte[] hw = new byte[4];
-            BinaryPrimitives.WriteUInt16LittleEndian(hw.AsSpan(0, 2), (ushort)Math.Clamp((int)Math.Round(detail.HeightCm * 100.0), 12000, 26000));
-            BinaryPrimitives.WriteUInt16LittleEndian(hw.AsSpan(2, 2), (ushort)Math.Clamp((int)Math.Round(detail.WingspanCm * 100.0), 12000, 28000));
-            WriteBytes(detail.BodyAddress, hw);
-        }
+        if (!WritePlayerSafeRanges(detail.Summary.Address, detail.RawBytes, detail.BodyAddress, detail.HeightCm, detail.WingspanCm, out string writeErr))
+            return (false, writeErr);
 
         // Write all loaded SeasonStats records (stats + awards)
         foreach (var s in detail.Seasons)
@@ -416,6 +427,133 @@ public sealed class RosterEngine : IDisposable
         detail.Summary.Jersey = RosterSchema.ReadBitField(detail.RawBytes, RosterSchema.FldJerseyNumber);
 
         return (true, $"Perubahan untuk {detail.Summary.FullName} berhasil disimpan ke memori NBA2K23.");
+    }
+
+    private bool WritePlayerSafeRanges(long playerAddr, byte[] rawBytes, long bodyAddr, double heightCm, double wingspanCm, out string error)
+    {
+        error = string.Empty;
+        // Write ONLY verified pointer-free regions of the 0x4F0 PLAYERDATA struct
+        var safeRanges = new (int Offset, int Length)[]
+        {
+            (0x000, 0x060), // LastName, FirstName, Weight
+            (0x06C, 0x00C), // BirthYear/Month/Day, Jersey, PeakStart/End, SeasonHighDefReb
+            (0x0B0, 0x004), // CollegeId (From), DraftedTeamId
+            (0x0D0, 0x004), // Pos1/2/3, DominantHand, DominantDunkHand
+            (0x108, 0x008), // IsoSpin, HotZoneThreeCenter
+            (0x138, 0x004), // TwoWayNBADaysLeft
+            (0x144, 0x004), // PlayType1..4, PlayInitiator
+            (0x154, 0x020), // NameOrder, DraftYear, Highs, ShotJumper/Release/Contested, HotZones, IsoStepback, PostHook/1Step/SpinShot
+            (0x17C, 0x004), // PostFade, ShotSpin
+            (0x180, 0x068), // Wage1..6, QualifiesForWorldSquad, NickName, JerseyNickName
+            (0x208, 0x014), // Loyalty, PlayForWinner, FinancialSec, LayupPackage, ResignStatus, HotZoneThreeRightCenter
+            (0x2CC, 0x008), // DunkPackage5..12
+            (0x2D8, 0x018), // ForceNonStarter, FreeThrow, IsoHesitation, TripleThreat, DunkPackage13..15, DraftedPick
+            (0x310, 0x070), // DraftRound, CachedOverallValid, Contract/Ext, Highs, HotZones, DunkPackage1..4, Sigs
+            (RosterSchema.OffOverall, RosterSchema.PlayerStride - RosterSchema.OffOverall), // OVR, 57 Attrs, 99 Tends, Badges
+        };
+
+        foreach (var (off, len) in safeRanges)
+        {
+            if (!WriteBytes(playerAddr + off, rawBytes.AsSpan(off, len)))
+            {
+                error = $"Gagal menulis blok 0x{off:X3} ke memori NBA2K23.";
+                return false;
+            }
+        }
+
+        if (bodyAddr > 0x10000 && bodyAddr < 0x7FFFFFFFFFFFL && heightCm >= 120 && heightCm <= 260)
+        {
+            byte[] hw = new byte[4];
+            BinaryPrimitives.WriteUInt16LittleEndian(hw.AsSpan(0, 2), (ushort)Math.Clamp((int)Math.Round(heightCm * 100.0), 12000, 26000));
+            BinaryPrimitives.WriteUInt16LittleEndian(hw.AsSpan(2, 2), (ushort)Math.Clamp((int)Math.Round(wingspanCm * 100.0), 12000, 28000));
+            WriteBytes(bodyAddr, hw);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// If NBA2K23.exe is running with g_CreatedPlayerPool ([MOD + 0x6CB83B0]) loaded in RAM,
+    /// mirrors the saved CreatedPlayer slot directly into live RAM (preserving live pointers &amp; clearing CachedOverallValid)
+    /// so Create-a-Player reflects edits immediately without restarting the game.
+    /// </summary>
+    private bool TrySyncCreatedPlayerToLiveRam(RosterPlayerDetail detail)
+    {
+        if (detail.Summary.Index < 0 || detail.Summary.Index >= 500) return false;
+        if (!EnsureProcess(out _)) return false;
+
+        byte[] ptrBuf = new byte[8];
+        if (!ReadBytes(_modBase + CreatedPoolPtrRva, ptrBuf)) return false;
+        long poolPtr = BinaryPrimitives.ReadInt64LittleEndian(ptrBuf);
+        if (poolPtr < 0x10000 || poolPtr > 0x7FFFFFFFFFFFL) return false;
+
+        long slotAddr = poolPtr + detail.Summary.Index * (long)CreatedPlayerStride;
+        byte[] liveRaw = new byte[RosterSchema.PlayerStride];
+        if (!ReadBytes(slotAddr, liveRaw)) return false;
+
+        // Verify slot's Appearance pointer points to slotAddr + 0x4F0 (exact CREATED_PLAYER layout check)
+        long liveAppPtr = BinaryPrimitives.ReadInt64LittleEndian(liveRaw.AsSpan(RosterSchema.OffBodyPtr, 8));
+        if (liveAppPtr != slotAddr + RosterSchema.PlayerStride) return false;
+
+        // Merge only edited fields onto liveRaw so unknown flags/accessories/face bitfields in live RAM stay untouched!
+        // Copy safe ranges except keep unknown bitfields in 0x318 etc.? Even better: copy our detail.RawBytes's mapped fields
+        // onto liveRaw? Wait: detail.RawBytes came from CreatedPlayers file which has exact bitfields for mapped fields,
+        // while liveRaw has exact accessories/face/tattoos! Copy ONLY our mapped ranges/bitfields onto liveRaw:
+        Buffer.BlockCopy(detail.RawBytes, RosterSchema.OffLastName, liveRaw, RosterSchema.OffLastName, 80); // Last + First
+        Buffer.BlockCopy(detail.RawBytes, RosterSchema.OffWeightLbs, liveRaw, RosterSchema.OffWeightLbs, 4);
+        Buffer.BlockCopy(detail.RawBytes, RosterSchema.OffNickname, liveRaw, RosterSchema.OffNickname, 64); // Nick + JerseyNick
+        liveRaw[RosterSchema.OffOverall] = detail.RawBytes[RosterSchema.OffOverall];
+        Buffer.BlockCopy(detail.RawBytes, RosterSchema.OffAttributes, liveRaw, RosterSchema.OffAttributes, RosterSchema.Attributes.Length);
+        Buffer.BlockCopy(detail.RawBytes, RosterSchema.OffTendencies, liveRaw, RosterSchema.OffTendencies, RosterSchema.Tendencies.Length);
+        for (int i = 0; i < RosterSchema.Badges.Length; i++)
+            RosterSchema.SetBadgeLevel(liveRaw, i, RosterSchema.GetBadgeLevel(detail.RawBytes, i));
+        foreach (var hz in RosterSchema.HotZones)
+            RosterSchema.WriteBitField(liveRaw, hz.Field, RosterSchema.ReadBitField(detail.RawBytes, hz.Field));
+        foreach (var sig in RosterSchema.Signatures)
+            RosterSchema.WriteBitField(liveRaw, sig.Field, RosterSchema.ReadBitField(detail.RawBytes, sig.Field));
+        for (int y = 0; y < RosterSchema.ContractYearCount; y++)
+            RosterSchema.WriteContractWage(liveRaw, y, RosterSchema.ReadContractWage(detail.RawBytes, y));
+
+        // Copy mapped Vitals/Contract bitfields
+        BitFieldDef[] mappedBits =
+        {
+            RosterSchema.FldBirthYear, RosterSchema.FldBirthMonth, RosterSchema.FldBirthDay,
+            RosterSchema.FldJerseyNumber, RosterSchema.FldPeakStart, RosterSchema.FldPeakEnd,
+            RosterSchema.FldPos1, RosterSchema.FldPos2, RosterSchema.FldPos3,
+            RosterSchema.FldDomHand, RosterSchema.FldDomDunkHand,
+            RosterSchema.FldPlayType1, RosterSchema.FldPlayType2, RosterSchema.FldPlayType3, RosterSchema.FldPlayType4,
+            RosterSchema.FldPlayInitiator, RosterSchema.FldNameOrder, RosterSchema.FldDraftYearRaw,
+            RosterSchema.FldCreatedNickname, RosterSchema.FldLoyalty, RosterSchema.FldPlayForWinner,
+            RosterSchema.FldFinancialSec, RosterSchema.FldForceNonStarter, RosterSchema.FldDraftPick,
+            RosterSchema.FldDraftRound, RosterSchema.FldRosterYear, RosterSchema.FldNameShowcase,
+            RosterSchema.FldYearsPro, RosterSchema.FldMinPotential, RosterSchema.FldMaxPotential,
+            RosterSchema.FldBoomPercent, RosterSchema.FldBustPercent, RosterSchema.FldMustRetireNextYear
+        };
+        foreach (var bf in mappedBits)
+            RosterSchema.WriteBitField(liveRaw, bf, RosterSchema.ReadBitField(detail.RawBytes, bf));
+
+        // Force NBA 2K23 to recalculate live OVR immediately
+        RosterSchema.WriteBitField(liveRaw, RosterSchema.FldCachedOverallValid, 0);
+
+        return WritePlayerSafeRanges(slotAddr, liveRaw, liveAppPtr, detail.HeightCm, detail.WingspanCm, out _);
+    }
+
+    public (bool Success, string Message) SavePlayersBatch(IReadOnlyList<RosterPlayerDetail> details)
+    {
+        if (IsFileMode)
+            return _fileSession != null
+                ? _fileSession.SaveBatch(details)
+                : (false, "File roster belum dimuat.");
+
+        int ok = 0;
+        string? lastErr = null;
+        foreach (var d in details)
+        {
+            var (s, m) = SavePlayerDetail(d);
+            if (s) ok++; else lastErr = m;
+        }
+        return lastErr == null
+            ? (true, $"{ok} pemain disimpan ke NBA2K23!")
+            : (false, $"Tersimpan {ok}/{details.Count}: {lastErr}");
     }
 
     /// <summary>
